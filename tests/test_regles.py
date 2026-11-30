@@ -162,6 +162,18 @@ class TestRegles(unittest.TestCase):
             self.assertEqual(contenu.count("BEGIN:VEVENT"), len(self.ic["equipes"][0]["rencontres"]))
             self.assertIn("TZID=Europe/Paris", contenu)
 
+    def test_resume_garde_la_date_des_donnees(self):
+        import json
+        with tempfile.TemporaryDirectory() as tmp:
+            chemin = os.path.join(tmp, "statsJoueurs.json")
+            export_web.write_stats_json(self.all_stats, chemin, self.ic, self.effectif)
+            date = export_web.date_dump(chemin)
+            self.assertRegex(date, r"^\d{2}/\d{2}/\d{4} \d{2}:\d{2}$")
+            export_web.write_stats_html(self.all_stats, os.path.join(tmp, "page.html"), interclubs=self.ic,
+                                        effectif=self.effectif, precedent={}, date_donnees="26/11/2026 09:40")
+            with open(os.path.join(tmp, export_web.RESUME_NOM), encoding="utf-8") as f:
+                self.assertEqual(json.load(f)["genere_le"], "26/11/2026 09:40")
+
     def test_page_generee(self):
         with tempfile.TemporaryDirectory() as tmp:
             chemin = df.ecrire_page(tmp)

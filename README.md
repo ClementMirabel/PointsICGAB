@@ -68,7 +68,7 @@ Liens fixes, toujours vers la dernière version :
 Le workflow [`weekly-export.yml`](.github/workflows/weekly-export.yml) a deux modes :
 
 - **export complet** — chaque jeudi à 01:00 UTC, ou lancement manuel (Actions → « Run workflow ») : étapes ci-dessous, ~35 min. Certaines machines GitHub n'arrivent pas à joindre myffbad.fr : un test de connexion (30 s) le détecte et l'export est relancé une fois sur une autre machine ([`export-complet`](.github/actions/export-complet/action.yml), utilisé par les deux tentatives) ;
-- **régénération** — à chaque push sur `main` qui touche le code : tests, puis page et Excel recalculés depuis le dump du dernier export complet (`--from-json`), sans accès à myffbad (~2 min). Si aucun dump n'existe encore, le push lance un export complet.
+- **régénération** — à chaque push sur `main` qui touche le code, chaque lundi à 05:00 UTC, ou en lancement manuel avec le mode « page » : tests, puis page et Excel recalculés depuis le dump du dernier export complet (`--from-json --icbad`), sans accès à myffbad (~3 min). Les interclubs sont relus sur icbad, ce qui intègre les rencontres du week-end dès le lundi ; les points de cote, eux, attendent l'export du jeudi (myffbad). Si aucun dump n'existe encore, c'est un export complet.
 
 Export complet :
 
@@ -88,10 +88,6 @@ Données conservées entre deux runs :
 | `resume.json` | publié avec la page | chiffres clés, comparés par l'export suivant (Aperçu) |
 | `statsJoueurs.json.gz` | branche `donnees` | dump du dernier export complet, utilisé par les régénérations |
 | `statsJoueurs_precedent.json` | branche `donnees` | résumé auquel ce dump a été comparé : une régénération garde les mêmes écarts dans l'Aperçu |
-
-### Observation des week-ends d'interclubs
-
-Le workflow [`observation-live.yml`](.github/workflows/observation-live.yml) relève toutes les 10 minutes, les samedis et dimanches de 9 h à 22 h, l'état des feuilles icbad des rencontres du jour (`observation_live.py` : statut, score, matchs saisis) dans `observation_live.jsonl` sur la branche `donnees`. But : savoir si les feuilles sont saisies au fil de la journée avant de construire un onglet « Live ». Rien n'est écrit les jours sans rencontre ; à désactiver (Actions → workflow → « Disable workflow ») une fois la question tranchée.
 
 ### Tests et alertes
 
@@ -113,6 +109,7 @@ python pointsIC.py                       # -> pointsIC.xlsx
 python statsJoueurs.py                   # export complet (~35 min, demande licence et mot de passe myffbad)
 python statsJoueurs.py 06627061 00123456 # juste ces licences (test rapide)
 python statsJoueurs.py --from-json statsJoueurs.json  # régénère Excel + page depuis un dump, sans scraper
+python statsJoueurs.py --from-json statsJoueurs.json --icbad  # idem, interclubs relus sur icbad
 python icbad.py                          # interclubs seuls -> icbad.json
 ```
 

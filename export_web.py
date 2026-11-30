@@ -71,6 +71,16 @@ def _reviver(obj):
     return obj
 
 
+def date_dump(path):
+    """Date de l'export complet d'un dump, au format de la page ("JJ/MM/AAAA HH:MM"), None si absente."""
+    with open(path, encoding="utf-8") as f:
+        brut = json.load(f).get("genere_le")
+    try:
+        return datetime.fromisoformat(brut).strftime("%d/%m/%Y %H:%M") if brut else None
+    except ValueError:
+        return None
+
+
 def charger_seuils(path):
     """Seuils de classement enregistrés dans le dump (None s'il est antérieur à leur ajout)."""
     with open(path, encoding="utf-8") as f:
@@ -661,7 +671,11 @@ def build_payload(all_stats, interclubs=None, effectif=None, historique=None, ob
 
 
 def write_stats_html(all_stats, output_path, template_path=TEMPLATE_PATH, interclubs=None, effectif=None, historique=None,
-                     precedent=None, objectifs=None, seuils=None):
+                     precedent=None, objectifs=None, seuils=None, date_donnees=None):
+    """date_donnees ("JJ/MM/AAAA HH:MM") : date de l'export complet dont viennent
+    les données, pour une page régénérée plus tard (--from-json) : le résumé
+    publié (resume.json, comparé par l'export suivant) garde cette date, sinon
+    l'Aperçu du jeudi suivant afficherait « depuis le » jour de la régénération."""
     with open(template_path, encoding="utf-8") as f:
         template = f.read()
     assert DATA_PLACEHOLDER in template, f"{DATA_PLACEHOLDER} absent du gabarit {template_path}"
@@ -672,7 +686,8 @@ def write_stats_html(all_stats, output_path, template_path=TEMPLATE_PATH, interc
     with open(os.path.join(dossier, PRECEDENT_NOM), "w", encoding="utf-8") as f:
         json.dump(payload["precedent"], f, ensure_ascii=False, default=_json_default)
     with open(os.path.join(dossier, RESUME_NOM), "w", encoding="utf-8") as f:
-        json.dump(resume(payload), f, ensure_ascii=False, default=_json_default)
+        json.dump({**resume(payload), **({"genere_le": date_donnees} if date_donnees else {})},
+                  f, ensure_ascii=False, default=_json_default)
     calendriers_ics(interclubs, os.path.dirname(os.path.abspath(output_path)))
     # JSON compact (sans espaces) : ~10 % de moins à charger
     data = json.dumps(payload, ensure_ascii=False, default=_json_default, separators=(",", ":"))

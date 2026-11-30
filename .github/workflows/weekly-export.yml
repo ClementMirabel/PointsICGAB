@@ -7,6 +7,9 @@ on:
     # saison ; la majorité de la saison de badminton, sept-mai, est en
     # heure d'hiver, d'où ce choix).
     - cron: "0 1 * * 4"
+    # lundi 05:00 UTC : page régénérée avec les résultats d'interclubs du
+    # week-end relus sur icbad (sans myffbad) - GitHub peut le retarder
+    - cron: "0 5 * * 1"
   push:
     branches: [ main ]
     paths:
@@ -26,6 +29,12 @@ on:
       - ".github/workflows/weekly-export.yml"
       - ".github/actions/**"
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "complet : myffbad + icbad (~35 min) ; page : interclubs relus sur icbad, sans myffbad (~3 min)"
+        type: choice
+        options: [complet, page]
+        default: complet
 
 permissions:
   contents: write
@@ -34,8 +43,10 @@ jobs:
   # Mode du run :
   #  - "complet" (jeudi, lancement manuel, ou push sans dump disponible) :
   #    récupération myffbad + icbad, ~35 min ;
-  #  - "page" (push sur main) : tests, puis page et Excel régénérés depuis le
-  #    dernier dump (branche "donnees"), sans solliciter myffbad.
+  #  - "page" (push sur main, lundi matin, ou lancement manuel en mode page) :
+  #    tests, puis page et Excel régénérés depuis le dernier dump (branche
+  #    "donnees"), sans solliciter myffbad ; les interclubs sont relus sur
+  #    icbad pour intégrer les dernières rencontres.
   preparer:
     runs-on: ubuntu-latest
     outputs:
@@ -44,11 +55,15 @@ jobs:
       - id: mode
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CRON: ${{ github.event.schedule }}
+          CHOIX: ${{ github.event.inputs.mode }}
         run: |
           MODE=complet
-          if [ "$GITHUB_EVENT_NAME" = "push" ] && \
-             gh api "repos/$GITHUB_REPOSITORY/contents/statsJoueurs.json.gz?ref=donnees" --silent 2>/dev/null; then
-            MODE=page
+          if [ "$GITHUB_EVENT_NAME" = "push" ] || [ "$CRON" = "0 5 * * 1" ] || [ "$CHOIX" = "page" ]; then
+            # mode page seulement si un dump existe (sinon export complet)
+            if gh api "repos/$GITHUB_REPOSITORY/contents/statsJoueurs.json.gz?ref=donnees" --silent 2>/dev/null; then
+              MODE=page
+            fi
           fi
           echo "mode=$MODE" >> "$GITHUB_OUTPUT"
           echo "Mode : $MODE"
@@ -136,8 +151,8 @@ jobs:
           cp "$RUNNER_TEMP/donnees/historique_valeurs.json" . 2>/dev/null || true
           cp "$RUNNER_TEMP/donnees/statsJoueurs_precedent.json" . 2>/dev/null || true
 
-      - name: Rebuild page and Excel from the dump
-        run: python -u statsJoueurs.py --from-json statsJoueurs.json
+      - name: Rebuild page and Excel from the dump (fresh icbad results)
+        run: python -u statsJoueurs.py --from-json statsJoueurs.json --icbad
 
       - name: Upload exports
         uses: actions/upload-artifact@v4

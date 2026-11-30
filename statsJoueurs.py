@@ -920,7 +920,8 @@ def collecter_interclubs():
         return None
 
 
-def ecrire_exports(all_stats, interclubs=None, effectif=None, historique=None, precedent=None, seuils=None):
+def ecrire_exports(all_stats, interclubs=None, effectif=None, historique=None, precedent=None, seuils=None,
+                   date_donnees=None):
     """Excel + page web (HTML autonome) - all_stats déjà normalisé."""
     output_path = os.path.join(APP_DIR, "statsJoueurs.xlsx")
     export_excel.write_stats_excel(all_stats, output_path)
@@ -928,19 +929,27 @@ def ecrire_exports(all_stats, interclubs=None, effectif=None, historique=None, p
                                             interclubs=interclubs, effectif=effectif, historique=historique,
                                             precedent=precedent,
                                             objectifs=export_web.charger_objectifs(os.path.join(APP_DIR, export_web.OBJECTIFS_NOM)),
-                                            seuils=seuils)
+                                            seuils=seuils, date_donnees=date_donnees)
     print(f"\n{len(all_stats)} joueur(s) traité(s) -> {output_path}, {html_path}")
 
 
-def main_from_json(path):
+def main_from_json(path, relire_interclubs=False):
     """Régénère les exports depuis un dump statsJoueurs.json (voir
     export_web.write_stats_json), sans connexion ni scraping - pour itérer
     sur la mise en forme. Les indices sont recalculés (normaliser_club ne
     dépend que des valeurs brutes déjà présentes dans le dump)."""
     all_stats, interclubs, effectif = export_web.charger_dump(path)
-    if interclubs is None:  # dump antérieur à la page Interclubs : données publiques, rapides à récupérer
-        interclubs = collecter_interclubs()
-    else:  # dump d'une version antérieure du filtre (ex. coupe jeunes "GAB38 Mi-1" prise pour l'équipe 1)
+    # interclubs relus sur icbad (public, ~1 min) : la page intègre les
+    # rencontres jouées depuis l'export complet (résultats du week-end). On
+    # garde du dump ce qui vient de myffbad (points de cote des joueurs sans
+    # fiche, profils privés) ; si icbad ne répond pas, on garde le dump.
+    frais = collecter_interclubs() if relire_interclubs else None
+    if frais is not None:
+        for cle in ("points_cote_complement", "prives"):
+            if interclubs and cle in interclubs:
+                frais[cle] = interclubs[cle]
+        interclubs = frais
+    elif interclubs is not None:  # dump d'une version antérieure du filtre (ex. coupe jeunes "GAB38 Mi-1")
         interclubs["equipes"] = [e for e in interclubs["equipes"]
                                  if icbad.equipe_suivie(e.get("division_titre"), e.get("code"))]
     if effectif is None:  # idem pour l'effectif du planificateur (roster public)
@@ -964,7 +973,7 @@ def main_from_json(path):
     if seuils is None:
         with roster.new_session() as session:
             seuils = roster.fetch_seuils(session)
-    ecrire_exports(all_stats, interclubs, effectif, historique, precedent, seuils)
+    ecrire_exports(all_stats, interclubs, effectif, historique, precedent, seuils, export_web.date_dump(path))
 
 
 if __name__ == "__main__":
@@ -974,7 +983,10 @@ if __name__ == "__main__":
         check_collapse_hypothesis(args[0] if args else input("Licence à tester : "))
     elif "--from-json" in args:
         args.remove("--from-json")
-        main_from_json(args[0] if args else os.path.join(APP_DIR, "statsJoueurs.json"))
+        relire = "--icbad" in args
+        if relire:
+            args.remove("--icbad")
+        main_from_json(args[0] if args else os.path.join(APP_DIR, "statsJoueurs.json"), relire_interclubs=relire)
     elif "--debug" in args:
         args.remove("--debug")
         main_debug(args)
