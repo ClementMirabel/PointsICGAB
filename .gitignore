@@ -12,3 +12,4 @@ historique_valeurs.json
 calendrier-*.ics
 ~$*.xlsx
 debug/
+historique_joueurs.json
