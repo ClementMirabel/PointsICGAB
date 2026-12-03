@@ -12,6 +12,3 @@ historique_valeurs.json
 calendrier-*.ics
 ~$*.xlsx
 debug/
-historique_joueurs.json
-base_echantillon.json
-base_regionale.sqlite*
