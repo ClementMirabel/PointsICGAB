@@ -408,6 +408,7 @@ def parse_match_row(tr, mon_nom=None):
         "partenaire_licence": partenaire_licence,
         "partenaire_club": partenaire_club,
         "noms_adverses": [n for n, _, _ in entries[opp_idx]],
+        "licences_adverses": [lic for _, _, lic in entries[opp_idx]],
         "sets_gagnes": sets_gagnes,
         "sets_perdus": sets_perdus,
         "sets_detail": sets_detail,

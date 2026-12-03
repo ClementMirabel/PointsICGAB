@@ -178,8 +178,11 @@ def main(licences):
         joueurs = [j for j in joueurs if j["Licence"] in licences]
     else:
         # les joueurs classés (au moins un classement au-dessus de P12)
-        joueurs = [j for j in joueurs if any(c and c not in ("P12", "NC") for c in (j.get("Classement") or {}).values())]
+        joueurs = [j for j in joueurs if any(c and c not in ("P12", "NC") for c in (j.get("Classement Actuel") or {}).values())]
     print(f"{len(joueurs)} joueur(s) à relire.")
+    if not joueurs:
+        print("Aucun joueur public classé trouvé dans le roster : rien à relire.")
+        return
     licence, mot_de_passe = sj.get_credentials()
     driver = sj.new_driver()
     sortie = []
