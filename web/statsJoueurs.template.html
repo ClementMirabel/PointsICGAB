@@ -267,6 +267,9 @@ table.ic-renc td.slot.win { background: rgba(12,163,12,.13); }
 table.ic-renc td.slot.loss { background: rgba(208,59,59,.12); }
 table.ic-renc th { white-space: nowrap; }
 table.t tr.total td { font-weight: 650; border-top: 1px solid var(--axis); }
+table.t tr.inter td { font-weight: 650; color: var(--ink-2); font-size: 12px; padding-top: 14px; border-bottom: 1px solid var(--axis); }
+table.t .col-on { background: var(--accent-wash); }
+#bilanComp th a { text-decoration: none; color: inherit; }
 table.t tr.sep td { border-top: 1px solid var(--axis); }
 .subnav { margin-bottom: 18px; }
 .rk { color: #fff; border-radius: 4px; padding: 0 5px; font-size: 11.5px; }
@@ -930,7 +933,7 @@ function pairedBars(el, items, series, { max = 100, valFmt = v => pct(v) } = {})
 
 /* ---------- page club */
 const ONGLETS = { SH: ["Simple", "H"], SD: ["Simple", "F"], DH: ["Double", "H"], DD: ["Double", "F"], MX: ["Mixte", null] };
-const SOUS_PAGES = [["apercu", "Aperçu"], ["weekend", "Résultats du week-end"], ["actus", "Actualités"], ["objectifs", "Objectifs"], ["classement", "Classement"], ["competitions", "Compétitions"],
+const SOUS_PAGES = [["apercu", "Aperçu"], ["weekend", "Résultats du week-end"], ["actus", "Actualités"], ["bilan", "Bilans"], ["objectifs", "Objectifs"], ["classement", "Classement"], ["competitions", "Compétitions"],
   ["categories", "Stats club"], ["profil", "Profil de jeu"], ["records", "Records"], ["suivi", "Suivi"], ["paires", "Paires"]];
 const CC = { weekend: "var(--we)", soiree: "var(--so)", interclub: "var(--ic)" };
 const CL = { weekend: "Tournois week-end", soiree: "Tournois en soirée", interclub: "Interclubs" };
@@ -938,7 +941,8 @@ const CAT_LABEL = { "H (tous tableaux)": "Hommes (tous tableaux)", "F (tous tabl
   "S (unisexe)": "Simple (H + F)", "D (unisexe)": "Double (H + F)", "Club (tous tableaux)": "Club" };
 const catLabel = c => CAT_LABEL[c] || c;
 const catRowClass = r => r.categorie === "Club (tous tableaux)" ? "total" : ["H (tous tableaux)", "S (unisexe)"].includes(r.categorie) ? "sep" : "";
-Object.assign(state, { clubOnglet: "Overall", overallSexe: "tous", profilTableau: "Tous", groupeMois: "tableaux" });
+Object.assign(state, { clubOnglet: "Overall", overallSexe: "tous", profilTableau: "Tous", groupeMois: "tableaux",
+  decoupage: (() => { try { return localStorage.getItem("decoupageBilan") || "saison"; } catch (e) { return "saison"; } })() });
 /* groupes de barres du graphique par mois : [clé, libellé, [[catégorie, couleur, libellé ?]]]
    couleurs : palette catégorielle dans l'ordre fixe (bleu, orange, aqua, jaune, magenta) */
 const GROUPES_MOIS = [
@@ -955,7 +959,7 @@ function renderClub(sous, reste = []) {
   const actif = parent || sous;
   $("#main").innerHTML = `<nav class="chips subnav">${SOUS_PAGES.map(([k, l]) =>
     `<a class="chip ${k === actif ? "on" : ""}" href="#club/${k}" ${k === actif ? 'aria-current="page"' : ""}>${l}</a>`).join("")}
-    ${AVEC_CATEGORIES && ["classement", "profil", "suivi"].includes(actif) ? `<span class="seg" role="group" aria-label="Joueurs affichés">${PUBLICS.map(([k, l, aide]) =>
+    ${AVEC_CATEGORIES && ["classement", "profil", "suivi", "bilan"].includes(actif) ? `<span class="seg" role="group" aria-label="Joueurs affichés">${PUBLICS.map(([k, l, aide]) =>
       `<button type="button" data-public="${k}" aria-pressed="${state.publicClub === k}" title="${aide}">${l}</button>`).join("")}</span>` : ""}</nav><div id="club"></div>`;
   $("#main .seg")?.addEventListener("click", e => {
     const b = e.target.closest("[data-public]"); if (!b) return;
@@ -965,6 +969,7 @@ function renderClub(sous, reste = []) {
   });
   if (sous === "detail") return clubDetail($("#club"), reste[0], reste[1], reste[2]);
   if (sous === "tournoi") return clubTournoi($("#club"), reste[0], reste[1] === "we");
+  if (sous === "bilan") return clubBilan($("#club"), reste[0]);
   if (sous === "weekend") return clubWeekend($("#club"), reste[0]);
   ({ apercu: clubApercu, classement: clubClassement, competitions: clubCompetitions,
      categories: clubCategories, profil: clubProfil, records: clubRecords, suivi: clubSuivi, paires: clubPaires, actus: clubActus, objectifs: clubObjectifs })[sous]($("#club"));
@@ -3800,6 +3805,345 @@ function drawPreparation(j) {
   });
   semaines.forEach((s, k) => { if (k % pas === 0) svg += `<text x="${X(s.i0)}" y="${H - 6}" text-anchor="start">${fDate(s.samedi)}</text>`; });
   el.innerHTML = svg + "</svg>";
+}
+
+/* ---------- Club > Bilans : stats par trimestre (de saison ou civil) ou par mois, export Excel pour les rapports */
+const DECOUPAGES = [["saison", "Trimestres de saison", "T1 = sept. – nov., T2 = déc. – févr., T3 = mars – mai, T4 = juin – août"],
+  ["civil", "Trimestres civils", "Janv. – mars, avril – juin, juil. – sept., oct. – déc."], ["mois", "Mois", "Mois par mois"]];
+/* périodes déjà entamées : [{k, label, detail, mois: Set("AAAA-MM"), enCours}] ; la dernière est la saison entière */
+function periodesBilan(decoupage) {
+  const an = +DATA.saison.slice(0, 4), mois = Array.from({ length: 12 }, (_, i) => `${an + (i > 3 ? 1 : 0)}-${pad2((i + 8) % 12 + 1)}`), moisAuj = AUJ.slice(0, 7);
+  const nomMois = m => MOIS_COURT[+m.slice(5) - 1];
+  const groupes = new Map();
+  mois.forEach((m, i) => {
+    const t = Math.floor((+m.slice(5) - 1) / 3) + 1;
+    const [k, label] = decoupage === "mois" ? [m, fMois(m)] : decoupage === "civil" ? [`${m.slice(0, 4)}-T${t}`, `T${t} ${m.slice(0, 4)}`] : [`T${Math.floor(i / 3) + 1}`, `T${Math.floor(i / 3) + 1}`];
+    if (!groupes.has(k)) groupes.set(k, { k, label, mois: new Set() });
+    groupes.get(k).mois.add(m);
+  });
+  const ps = [...groupes.values()].filter(p => [...p.mois][0] <= moisAuj);
+  for (const p of ps) { const ms = [...p.mois]; p.enCours = ms[ms.length - 1] >= moisAuj;
+    p.detail = decoupage === "mois" ? "" : ms.length > 1 ? `${nomMois(ms[0])} – ${nomMois(ms[ms.length - 1])}` : nomMois(ms[0]); }
+  return [...ps, { k: "saison", label: "Saison", detail: DATA.saison, mois: new Set(mois), enCours: true, total: true }];
+}
+const CATS_BILAN = [["SH", "Simple hommes"], ["SD", "Simple dames"], ["DH", "Double hommes"], ["DD", "Double dames"], ["MX", "Mixte"],
+  ["H (tous tableaux)", "Hommes"], ["F (tous tableaux)", "Femmes"]];
+/* chiffres d'une période, pour les joueurs affichés (Tous / Jeunes / Adultes) */
+function bilanPeriode(p) {
+  const dans = iso => !!iso && p.mois.has(iso.slice(0, 7));
+  const joueurs = DATA.joueurs.filter(j => jeuneOk(j.licence, j.nom)), lics = new Set(joueurs.map(j => j.licence));
+  const uniques = matchsClubUniques().filter(m => dans(m.date)).map(m => ({ ...m, joueursClub: m.joueursClub.filter(j => lics.has(j.licence)) })).filter(m => m.joueursClub.length);
+  const parCat = Object.fromEntries(CATS_BILAN.map(([c]) => [c, vj(uniques.filter(m => categoriesMatch(m.tableau, new Set(m.joueursClub.map(j => j.sexe))).includes(c)))]));
+  const parJoueur = joueurs.map(j => {
+    const ms = j.matchs.filter(m => dans(m.date));
+    return { j, b: vj(ms), ic: ms.filter(m => m.interclub).length, tournois: j.tournois.filter(t => dans(t.date)).length, pts: ms.reduce((a, m) => a + (m.points || 0), 0) };
+  }).filter(x => x.b.j);
+  const tournois = DATA.club.tournois.filter(t => dans(t.date) && joueurs.some(j => j.matchs.some(m => !m.interclub && m.evenement === t.nom && (t.dates || [t.date]).includes(m.date))));
+  // rencontres d'interclubs (feuilles icbad) : bilans d'équipe, sans distinction jeunes / adultes
+  const equipes = state.publicClub === "tous" ? (IC?.equipes || []).map(e => { const rs = icRencontresJouees(e).filter(r => dans(r.date));
+    return { e, rs, V: rs.filter(r => resRencontre(r) === "V").length, N: rs.filter(r => resRencontre(r) === "N").length, D: rs.filter(r => resRencontre(r) === "D").length,
+      b: vj(rs.flatMap(r => r.matchs.filter(m => m.victoire != null))) }; }) : [];
+  return { tous: vj(uniques), tournoi: vj(uniques.filter(m => !m.interclub)), ic: vj(uniques.filter(m => m.interclub)), parCat, parJoueur, tournois, equipes,
+    participations: parJoueur.reduce((a, x) => a + x.tournois, 0), enTournoi: parJoueur.filter(x => x.tournois).length,
+    points: parJoueur.reduce((a, x) => a + x.pts, 0), attente: uniques.some(m => m.en_attente) };
+}
+/* lignes du comparatif : [libellé, valeur(bilan), format ("n", "pct", "pts", "txt")] ; un libellé seul = intertitre */
+function lignesBilan() {
+  const vnd = b => { const s = k => b.equipes.reduce((a, x) => a + x[k], 0); return s("V") + s("N") + s("D") ? `${s("V")}-${s("N")}-${s("D")}` : null; };
+  return [["Activité"], ["Joueurs ayant joué", b => b.parJoueur.length, "n"], ["Matchs joués", b => b.tous.j, "n"], ["dont en tournoi", b => b.tournoi.j, "n"], ["dont en interclubs", b => b.ic.j, "n"],
+    ["Compétitions"], ["Tournois différents", b => b.tournois.length, "n"], ["Participations à un tournoi", b => b.participations, "n"], ["Joueurs ayant fait un tournoi", b => b.enTournoi, "n"],
+    ...(state.publicClub === "tous" && IC ? [["Rencontres d'interclubs (V-N-D)", vnd, "txt"]] : []),
+    ["Résultats"], ["% de victoire", b => b.tous.pct, "pct"], ["% de victoire en tournoi", b => b.tournoi.pct, "pct"], ["% de victoire en interclubs", b => b.ic.pct, "pct"], ["Points de cote cumulés", b => b.points, "pts"],
+    ["Matchs par tableau"], ...CATS_BILAN.map(([c, l]) => [l, b => b.parCat[c].j, "n"]),
+    ["% de victoire par tableau"], ...CATS_BILAN.map(([c, l]) => [l, b => b.parCat[c].pct, "pct"])];
+}
+const fmtBilan = (v, f) => v == null ? `<span class="muted">–</span>` : f === "pct" ? pct(v) : f === "pts" ? `<span class="${deltaCls(v)}">${signed(v)}</span>` : f === "n" ? fmt(v) : esc(v);
+
+function clubBilan(el, choix) {
+  const dec = DECOUPAGES.some(([k]) => k === state.decoupage) ? state.decoupage : "saison", ps = periodesBilan(dec);
+  const courante = ps.find(p => p.k === choix) || ps[Math.max(0, ps.length - 2)];
+  const bilans = new Map(ps.map(p => [p.k, bilanPeriode(p)])), b = bilans.get(courante.k);
+  const tete = p => `${p.label}${p.detail ? `<div class="small muted" style="font-weight:400">${p.detail}</div>` : ""}${p.enCours && !p.total ? `<div class="small muted" style="font-weight:400">en cours</div>` : ""}`;
+  el.innerHTML = `
+    <div class="chips" id="bilanDec" style="margin-bottom:8px">${DECOUPAGES.map(([k, l, aide]) => `<button class="chip" data-d="${k}" aria-pressed="${k === dec}" title="${aide}">${l}</button>`).join("")}
+      <button class="chip" id="bilanPpt" style="margin-left:auto" title="Présentation de la période choisie (${courante.label}) : points clés pour un directeur sportif">⬇ PowerPoint ${courante.label}</button>
+      <button class="chip" id="bilanExcel" title="Toutes les périodes, et le détail de la période choisie">⬇ Excel du bilan</button></div>
+    <p class="hint">${DECOUPAGES.find(([k]) => k === dec)[2]}. Joueurs avec une fiche complète ; chaque match du club compté une fois, matchs internes exclus. Un mixte compte pour les hommes et pour les femmes. Un tournoi est rattaché à son premier jour.${bilans.get("saison").attente ? " Les derniers résultats, en attente de validation sur myffbad, peuvent encore changer." : ""}</p>
+    <section style="margin-top:8px"><h2>Comparatif</h2><div class="card scroll"><table class="t" id="bilanComp"><thead><tr><th></th>${ps.map(p => `<th class="r ${p === courante ? "col-on" : ""}"><a href="#club/bilan/${p.k}" title="Détail de la période">${tete(p)}</a></th>`).join("")}</tr></thead><tbody>
+      ${lignesBilan().map(([l, f, type]) => f ? `<tr><td>${l}</td>${ps.map(p => `<td class="r num ${p === courante ? "col-on" : ""}">${fmtBilan(f(bilans.get(p.k)), type)}</td>`).join("")}</tr>`
+        : `<tr class="inter"><td colspan="${ps.length + 1}">${l}</td></tr>`).join("")}</tbody></table></div></section>
+    <section><h2>Par tableau</h2><div class="card"><div class="legend" id="legBilan"></div>
+      <div class="small muted" style="margin:6px 0 2px">Matchs joués</div><div class="chart" id="cBilanN"></div>
+      <div class="small muted" style="margin:12px 0 2px">% de victoire</div><div class="chart" id="cBilanP"></div></div></section>
+    <section id="bilanDetail" style="scroll-margin-top:70px"><h2>Détail : ${courante.label}${courante.detail ? ` <span class="muted">· ${courante.detail}</span>` : ""}</h2>
+      <div class="chips" style="margin-bottom:12px">${ps.map(p => `<a class="chip ${p === courante ? "on" : ""}" href="#club/bilan/${p.k}">${p.label}</a>`).join("")}</div>
+      <h3 class="sous-titre">Joueurs <span class="muted">· ${b.parJoueur.length}</span></h3><div class="card scroll" id="bilanJoueurs"></div>
+      <h3 class="sous-titre">Tournois <span class="muted">· ${b.tournois.length}</span></h3><div class="card scroll" id="bilanTournois"></div>
+      ${b.equipes.some(x => x.rs.length) ? `<h3 class="sous-titre">Interclubs</h3><div class="card scroll" id="bilanIC"></div>` : ""}</section>`;
+  $("#bilanDec").onclick = e => { const x = e.target.closest("[data-d]"); if (!x) return; state.decoupage = x.dataset.d;
+    try { localStorage.setItem("decoupageBilan", state.decoupage); } catch (err) {}
+    if (location.hash === "#club/bilan") route(); else location.hash = "club/bilan"; };
+  // graphiques par période (sans la saison entière)
+  const cats = ps.filter(p => !p.total), coul = { SH: "var(--s)", SD: "var(--d)", DH: "var(--m)", DD: "var(--ic)", MX: "var(--so)" };
+  const series = Object.entries(coul).map(([c, color]) => ({ label: c, color, values: cats.map(p => { const x = bilans.get(p.k).parCat[c]; return x.j ? { pct: x.pct, victoires: x.v, joues: x.j } : null; }) }));
+  $("#legBilan").innerHTML = series.map((s, k) => `<span data-s="${k}"><i class="box" style="background:${s.color}"></i>${s.label}</span>`).join("");
+  groupedBars($("#cBilanN"), cats, series, { catFmt: p => p.label, mode: "matchs", height: 190 });
+  groupedBars($("#cBilanP"), cats, series, { catFmt: p => p.label, height: 190 });
+  survolSeries([$("#cBilanN"), $("#cBilanP")], $("#legBilan"), series, cats, p => p.label);
+  // détail de la période
+  sortableTable($("#bilanJoueurs"), "bilanJ", [
+    { k: "nom", label: "Joueur", val: r => r.j.nom, html: r => esc(r.j.nom) + badgeJeune(r.j.licence, r.j.nom) },
+    { k: "m", label: "Matchs", val: r => r.b.j, num: true }, { k: "v", label: "Victoires", val: r => r.b.v, num: true, sm: true },
+    { k: "pct", label: "% vict.", val: r => r.b.pct, html: r => pct(r.b.pct), num: true },
+    { k: "t", label: "Tournois", val: r => r.tournois, num: true }, { k: "ic", label: "Matchs IC", val: r => r.ic, num: true, sm: true },
+    { k: "pts", label: "Points de cote", val: r => r.pts, html: r => fmtBilan(r.pts, "pts"), num: true, title: "Somme des points gagnés et perdus, 3 tableaux confondus" },
+  ], b.parJoueur, { defaut: { cle: "m", sens: -1 }, rang: true, lien: r => "#joueur/" + r.j.licence });
+  sortableTable($("#bilanTournois"), "bilanT", [
+    { k: "date", label: "Date", val: r => r.date, html: r => fDate(r.date) }, { k: "nom", label: "Tournoi", val: r => r.nom, html: r => lienTournoi(r, esc(r.nom)) },
+    { k: "j", label: "Joueurs", val: r => r.joueurs, num: true }, { k: "m", label: "Matchs", val: r => r.matchs, num: true, sm: true },
+    { k: "pct", label: "% vict.", val: r => r.pct, html: r => pct(r.pct), num: true }, { k: "pts", label: "Pts cote", val: r => r.points, html: r => fmtBilan(r.points, "pts"), num: true },
+  ], b.tournois, { defaut: { cle: "date", sens: 1 } });
+  if ($("#bilanIC")) sortableTable($("#bilanIC"), "bilanIC", [
+    { k: "n", label: "Équipe", val: r => r.e.numero, html: r => `<span class="eq">Équipe ${r.e.numero}</span> <span class="muted small">${esc(r.e.division)}</span>` },
+    { k: "r", label: "Rencontres", val: r => r.rs.length, num: true }, { k: "vnd", label: "V-N-D", val: r => r.V, html: r => `${r.V}-${r.N}-${r.D}`, num: true },
+    { k: "m", label: "Matchs gagnés", val: r => r.b.pct, html: r => cellVJ(r.b), num: true }, { k: "p", label: "% vict.", val: r => r.b.pct, html: r => pct(r.b.pct), num: true },
+  ], b.equipes.filter(x => x.rs.length), { defaut: { cle: "n", sens: 1 }, lien: r => "#ic/" + r.e.numero });
+  // période choisie : aller au détail (après le retour en haut de page du changement d'adresse)
+  if (choix === courante.k) setTimeout(() => $("#bilanDetail")?.scrollIntoView(), 0);
+  for (const [id, exporter] of [["#bilanExcel", exporterBilan], ["#bilanPpt", exporterPowerPoint]]) $(id).onclick = async ev => {
+    const bt = ev.currentTarget, txt = bt.textContent; bt.disabled = true; bt.textContent = "Préparation…";
+    try { await exporter(ps, bilans, courante); } catch (e) { console.warn(e); alert("Export impossible : " + e.message); }
+    bt.disabled = false; bt.textContent = txt;
+  };
+}
+/* feuilles du classeur : {nom, entetes, lignes, formats} (formats par colonne, ou par ligne pour le comparatif) */
+function feuillesBilan(ps, bilans, p) {
+  const b = bilans.get(p.k), P = v => v == null ? null : Math.round(v * 10) / 1000, N = v => v == null ? null : Math.round(v * 10) / 10;
+  const titre = x => x.label + (x.detail ? ` (${x.detail})` : "") + (x.enCours && !x.total ? " - en cours" : "");
+  return [
+    { nom: "Comparatif", entetes: ["", ...ps.map(titre)], lignes: lignesBilan().map(([l, f, t]) => f ? [l, ...ps.map(x => { const v = f(bilans.get(x.k)); return t === "pct" ? P(v) : t === "pts" ? N(v) : v; })] : [l]),
+      formatsLignes: lignesBilan().map(([, f, t]) => !f ? "titre" : t) },
+    { nom: `Joueurs ${p.label}`, entetes: ["Joueur", "Sexe", "Catégorie", "Matchs", "Victoires", "% victoire", "Tournois", "Matchs interclubs", "Points de cote"], formats: { 5: "pct" },
+      lignes: b.parJoueur.slice().sort((x, y) => y.b.j - x.b.j).map(x => [x.j.nom, x.j.sexe, categorieDe(x.j.licence, x.j.nom), x.b.j, x.b.v, P(x.b.pct), x.tournois, x.ic, N(x.pts)]) },
+    { nom: `Tournois ${p.label}`, entetes: ["Date", "Tournoi", "Joueurs", "Matchs", "Victoires", "% victoire", "Points de cote"], formats: { 5: "pct" },
+      lignes: b.tournois.slice().sort((x, y) => x.date.localeCompare(y.date)).map(t => [t.date.split("-").reverse().join("/"), t.nom, t.joueurs, t.matchs, t.victoires, P(t.pct), N(t.points)]) },
+    ...(b.equipes.some(x => x.rs.length) ? [{ nom: `Interclubs ${p.label}`, entetes: ["Équipe", "Division", "Rencontres", "Victoires", "Nuls", "Défaites", "Matchs joués", "Matchs gagnés", "% victoire"], formats: { 8: "pct" },
+      lignes: b.equipes.filter(x => x.rs.length).map(x => [x.e.numero, x.e.division, x.rs.length, x.V, x.N, x.D, x.b.j, x.b.v, P(x.b.pct)]) }] : []),
+  ];
+}
+async function exporterBilan(ps, bilans, p) {
+  const ExcelJS = await chargerExcelJS(), wb = new ExcelJS.Workbook();
+  for (const f of feuillesBilan(ps, bilans, p)) {
+    const ws = wb.addWorksheet(f.nom.slice(0, 31), { views: [{ state: "frozen", ySplit: 1 }] });
+    ws.addRow(f.entetes).font = { bold: true };
+    f.lignes.forEach((l, i) => {
+      const r = ws.addRow(l), fl = f.formatsLignes?.[i];
+      if (fl === "titre") r.font = { bold: true, color: { argb: "FF2A78D6" } };
+      l.forEach((v, c) => { if (typeof v === "number" && (fl === "pct" || f.formats?.[c] === "pct")) r.getCell(c + 1).numFmt = "0.0%"; });
+    });
+    f.entetes.forEach((h, c) => { ws.getColumn(c + 1).width = Math.min(48, Math.max(h.length, ...f.lignes.map(l => String(l[c] ?? "").length)) + 2); });
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+  a.download = `Bilan GAB38 ${DATA.saison} - ${p.label}${state.publicClub !== "tous" ? ` (${state.publicClub})` : ""}.xlsx`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+/* ---------- Bilans > PowerPoint : présentation de la période pour un directeur sportif
+   (pptxgenjs, chargé à la demande). faitsBilan calcule les messages, exporterPowerPoint met en page. */
+let _pptx = null;
+function chargerPptx() {
+  if (window.PptxGenJS) return Promise.resolve(window.PptxGenJS);
+  return _pptx || (_pptx = new Promise((ok, ko) => {
+    const sc = document.createElement("script");
+    sc.src = "https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js";
+    sc.onload = () => ok(window.PptxGenJS);
+    sc.onerror = () => { _pptx = null; ko(new Error("chargement de la librairie PowerPoint impossible (connexion ?)")); };
+    document.head.appendChild(sc);
+  }));
+}
+const pl = (n, mot, pluriel = mot + "s") => `${fmt(n)} ${n > 1 ? pluriel : mot}`;
+const dateLongue = iso => { const d = d2(iso); return `${d.getDate()} ${MOIS_LONG[d.getMonth()]}`; };
+/* messages et chiffres de la période, tous calculés : {titre, sous, ...} par diapositive */
+function faitsBilan(ps, bilans, p) {
+  const b = bilans.get(p.k), i = ps.indexOf(p), avant = !p.total && i > 0 ? { p: ps[i - 1], b: bilans.get(ps[i - 1].k) } : null;
+  const ms = [...p.mois], nom = p.total ? `Saison ${DATA.saison}` : p.label;
+  const fin = ms[ms.length - 1], moisL = m => MOIS_LONG[+m.slice(5) - 1], memeAn = ms[0].slice(0, 4) === fin.slice(0, 4);
+  const mots = p.total ? DATA.saison : `${ms.length > 1 ? `${moisL(ms[0])}${memeAn ? "" : " " + ms[0].slice(0, 4)} – ` : ""}${moisL(fin)} ${fin.slice(0, 4)}`;
+  const tableaux = CATS_BILAN.slice(0, 5).map(([c, l]) => ({ c, l, ...b.parCat[c] })).filter(x => x.j);
+  const parPct = tableaux.filter(x => x.j >= 20).sort((x, y) => y.pct - x.pct), fort = parPct[0] || null, faible = parPct.length > 1 ? parPct[parPct.length - 1] : null;
+  // interclubs : bilan de la période, classement et objectif à ce jour
+  const eqs = b.equipes.filter(x => x.rs.length).map(x => ({ ...x, obj: objectifEquipe(x.e) })), tot = k => eqs.reduce((a, x) => a + x[k], 0);
+  const premieres = eqs.filter(x => x.e.rang === 1).length, retard = eqs.filter(x => x.obj?.etat[0] === "ko");
+  // jeunes : mêmes calculs, restreints aux jeunes
+  let jeunes = null;
+  if (state.publicClub === "tous" && AVEC_CATEGORIES) {
+    try { state.publicClub = "jeunes"; jeunes = bilanPeriode(p); } finally { state.publicClub = "tous"; }
+    if (!jeunes.parJoueur.length) jeunes = null;
+  }
+  const parPts = b.parJoueur.slice().sort((x, y) => y.pts - x.pts), hausses = parPts.filter(x => x.pts > 0).slice(0, 8), baisses = parPts.filter(x => x.pts <= -50).reverse().slice(0, 4);
+  const actifs = b.parJoueur.slice().sort((x, y) => y.b.j - x.b.j).slice(0, 8);
+  const absents = DATA.joueurs.filter(j => jeuneOk(j.licence, j.nom) && !j.matchs.some(m => m.date && p.mois.has(m.date.slice(0, 7))));
+  const adultes = b.tournois.filter(t => !t.jeunes && t.joueurs >= 5).sort((x, y) => y.pct - x.pct);
+  const prochaines = (IC?.equipes || []).map(e => { const rs = e.rencontres.filter(r => !r.jouee && r.date && r.date >= AUJ).sort((x, y) => x.date.localeCompare(y.date));
+    return { e, date: rs[0]?.date, adv: rs.filter(r => r.date === rs[0].date).map(r => r.adversaire_code || r.adversaire) }; }).filter(x => x.date);
+  const evol = avant && avant.b.tous.j && b.tous.j ? b.tous.pct - avant.b.tous.pct : null;
+
+  const essentiel = [`${pl(b.parJoueur.length, "joueur")} ont disputé ${pl(b.tous.j, "match")}, dont ${fmt(b.tournoi.j)} en tournoi${evol != null && Math.abs(evol) >= 0.5 ? ` ; le taux de victoire ${evol > 0 ? "gagne" : "perd"} ${fmt(Math.abs(evol), 0)} point${Math.round(Math.abs(evol)) > 1 ? "s" : ""} par rapport à ${avant.p.label}` : ""}.`];
+  if (eqs.length) essentiel.push(`Interclubs : ${pl(tot("V"), "victoire")}, ${pl(tot("N"), "nul")} et ${pl(tot("D"), "défaite")}. ${premieres ? `${pl(premieres, "équipe")} sur ${eqs.length} en tête de poule à ce jour.` : ""}`);
+  if (fort && faible && fort.pct - faible.pct >= 5) essentiel.push(`${fort.l} : point fort (${pct(fort.pct)}). ${faible.l} : le plus en retrait (${pct(faible.pct)}).`);
+  if (jeunes) essentiel.push(`${pl(jeunes.parJoueur.length, "jeune")} actifs, ${pct(jeunes.tous.pct)} de victoires sur ${pl(jeunes.tous.j, "match")}.`.replace("1 jeune actifs", "1 jeune actif"));
+  else if (hausses[0]) essentiel.push(`Plus forte progression : ${hausses[0].j.nom}, ${signed(Math.round(hausses[0].pts))} points de cote.`);
+
+  const sujets = [];
+  if (faible && faible.pct < 50) sujets.push([`${faible.l} à renforcer`, `${pct(faible.pct)} de victoires sur ${pl(faible.j, "match")}, contre ${pct(b.tous.pct)} pour l'ensemble.`]);
+  if (retard.length) sujets.push([`Objectif pas encore tenu pour ${pl(retard.length, "équipe")}`, retard.slice(0, 4).map(x => `Équipe ${x.e.numero} : ${ordinal(x.e.rang)}${x.obj.ecart ? `, à ${pl(Math.abs(x.obj.ecart), "point")} du rang visé` : ""}`).join(" ; ") + "."]);
+  if (baisses.length) sujets.push(["Joueurs en perte de cote", baisses.map(x => `${x.j.nom} (${signed(Math.round(x.pts))})`).join(", ") + "."]);
+  if (absents.length) sujets.push([`${pl(absents.length, "joueur suivi", "joueurs suivis")} sans match sur la période`, absents.slice(0, 4).map(j => j.nom).join(", ") + (absents.length > 4 ? ` et ${absents.length - 4} autre${absents.length > 5 ? "s" : ""}` : "") + "."]);
+
+  return { b, avant, nom, mots, tableaux, fort, faible, eqs, jeunes, hausses, actifs, prochaines, essentiel, sujets,
+    meilleur: adultes[0] || null, pire: adultes.length > 1 ? adultes[adultes.length - 1] : null,
+    titres: {
+      essentiel: `${pl(b.tous.j, "match")} et ${pct(b.tous.pct)} de victoires${p.enCours ? " à ce jour" : ""}`,
+      activite: `${pl(b.enTournoi, "joueur")} en tournoi, ${fmt(b.participations / Math.max(1, b.enTournoi), 1)} ${b.participations / Math.max(1, b.enTournoi) >= 2 ? "tournois" : "tournoi"} chacun en moyenne`,
+      tableaux: fort && faible ? `${fort.l} devant, ${faible.l.toLowerCase()} en retrait` : "Résultats par tableau",
+      ic: `Interclubs : ${pl(tot("V"), "victoire")} en ${pl(tot("V") + tot("N") + tot("D"), "rencontre")}`,
+      tournois: adultes[0] ? `${adultes[0].nom.length > 34 ? "Meilleur tournoi" : adultes[0].nom} : ${pct(adultes[0].pct)}${adultes[0].nom.length > 34 ? " de victoires" : ", meilleur bilan"}` : `${pl(b.tournois.length, "tournoi")} sur la période`,
+      joueurs: hausses[0] ? `${hausses[0].j.nom} en tête des progressions` : "Les joueurs les plus actifs",
+      jeunes: jeunes ? `${pl(jeunes.parJoueur.length, "jeune")} en compétition, ${pct(jeunes.tous.pct)} de victoires` : "",
+      suite: sujets.length ? `${["", "Un sujet", "Deux sujets", "Trois sujets", "Quatre sujets"][sujets.length]} à discuter pour la suite` : "Prochaines échéances",
+    } };
+}
+
+async function exporterPowerPoint(ps, bilans, p) {
+  const Pptx = await chargerPptx(), pres = new Pptx(), F = faitsBilan(ps, bilans, p), b = F.b;
+  const K = { fonce: "12372A", vert: "1F6F54", pale: "E8F1ED", clair: "A9C9BC", accent: "F2A900", rouge: "B23A48", encre: "1B2621", gris: "5F6F68", blanc: "FFFFFF", trait: "D5DFDA" };
+  pres.layout = "LAYOUT_WIDE"; pres.theme = { headFontFace: "Calibri", bodyFontFace: "Calibri" };
+  pres.title = `Bilan sportif GAB38 - ${F.nom}`; pres.author = "GAB38";
+  const pied = `GAB38 · Bilan ${F.nom} · données du ${DATA.genere_le.split(" ")[0]}`;
+  const zoneTitre = (o, texte) => ({ placeholder: { options: { name: "title", type: "title", margin: 0, align: "left", bold: true, ...o }, text: texte } });
+  pres.defineSlideMaster({ title: "Couverture", background: { color: K.fonce }, objects: [
+    zoneTitre({ x: 0.8, y: 2.3, w: 11.5, h: 1.3, fontSize: 54, color: K.blanc, valign: "bottom" }, "Titre")] });
+  pres.defineSlideMaster({ title: "Contenu", background: { color: K.blanc }, slideNumber: { x: 12.2, y: 6.98, w: 0.6, h: 0.3, fontSize: 10, color: K.gris, align: "right" }, objects: [
+    zoneTitre({ x: 0.6, y: 0.4, w: 12.1, h: 0.85, fontSize: 32, color: K.fonce, valign: "middle", fit: "shrink" }, "Titre"),
+    { text: { text: pied, options: { x: 0.6, y: 6.98, w: 9, h: 0.3, fontSize: 10, color: K.gris, margin: 0 } } }] });
+  const texte = (s, t, o) => s.addText(t, { isTextBox: true, margin: 0, fontSize: 16, color: K.encre, valign: "top", ...o });
+  const bloc = (s, x, y, w, h, color = K.pale) => s.addShape(pres.ShapeType.roundRect, { x, y, w, h, rectRadius: 0.08, fill: { color }, line: { color, width: 0 } });
+  const chiffre = (s, x, y, w, valeur, libelle, note = "") => { bloc(s, x, y, w, 1.6);
+    texte(s, valeur, { x: x + 0.25, y: y + 0.15, w: w - 0.5, h: 0.75, fontSize: 40, bold: true, color: K.vert, valign: "middle" });
+    texte(s, libelle, { x: x + 0.25, y: y + 0.92, w: w - 0.5, h: 0.32, fontSize: 14 });
+    if (note) texte(s, note, { x: x + 0.25, y: y + 1.27, w: w - 0.5, h: 0.3, fontSize: 12, color: K.gris }); };
+  const diapo = (titre, notes) => { const s = pres.addSlide({ masterName: "Contenu" }); s.addText(titre, { placeholder: "title" }); s.addNotes(notes); return s; };
+  const axes = () => ({ catAxisLabelFontSize: 12, catAxisLabelColor: K.gris, catAxisLabelFontFace: "Calibri", valAxisLabelFontSize: 11, valAxisLabelColor: K.gris, valAxisLabelFontFace: "Calibri",
+    valGridLine: { color: "E3EAE6", size: 0.75 }, catGridLine: { style: "none" }, dataLabelFontSize: 12, dataLabelFontFace: "Calibri", dataLabelColor: K.encre,
+    showTitle: true, titleFontSize: 14, titleColor: K.gris, titleFontFace: "Calibri" });
+  const tete = (cols) => cols.map(([t, align = "left"]) => ({ text: t, options: { bold: true, color: K.blanc, fill: { color: K.vert }, align, fontSize: 13 } }));
+  const cel = (t, o = {}) => ({ text: String(t ?? "–"), options: { color: K.encre, fontSize: 14, ...o } });
+  const coulPts = v => v > 0 ? K.vert : v < 0 ? K.rouge : K.gris;
+  const tableOpt = o => ({ border: { type: "solid", pt: 0.5, color: K.trait }, valign: "middle", margin: [0.04, 0.1, 0.04, 0.1], ...o });
+  const court = (t, n) => t.length > n ? t.slice(0, n - 1).trim() + "…" : t;
+  const perimetre = "Périmètre : joueurs avec une fiche complète (R6 et mieux, D7 et mieux pour les jeunes). Chaque match du club est compté une fois, matchs internes exclus." + (b.attente ? " Une partie des résultats est encore en attente de validation sur myffbad." : "");
+  const prec = f => F.avant ? `${F.avant.p.label} : ${f(F.avant.b)}` : "";
+
+  // 1. couverture
+  const c = pres.addSlide({ masterName: "Couverture" });
+  c.addText("Bilan sportif", { placeholder: "title" });
+  texte(c, [{ text: F.nom, options: { color: K.accent, bold: true } }, { text: p.total ? "" : `  ·  ${F.mots}`, options: { color: K.blanc } }], { x: 0.8, y: 3.75, w: 11.5, h: 0.6, fontSize: 28 });
+  texte(c, `Grenoble Alpes Badminton (GAB38)${p.enCours ? "  ·  période en cours" : ""}${state.publicClub !== "tous" ? `  ·  ${state.publicClub} seulement` : ""}`, { x: 0.8, y: 4.5, w: 11.5, h: 0.4, fontSize: 18, color: K.clair });
+  texte(c, `Données du ${DATA.genere_le.split(" ")[0]} (myffbad, icbad)`, { x: 0.8, y: 6.6, w: 11.5, h: 0.35, fontSize: 14, color: K.clair });
+  c.addNotes(perimetre);
+
+  // 2. l'essentiel
+  let s = diapo(F.titres.essentiel, perimetre);
+  chiffre(s, 0.6, 1.5, 2.8, fmt(b.tous.j), "matchs joués", prec(x => fmt(x.tous.j)));
+  chiffre(s, 3.7, 1.5, 2.8, pct(b.tous.pct), "de victoires", prec(x => pct(x.tous.pct)));
+  chiffre(s, 6.8, 1.5, 2.8, fmt(b.parJoueur.length), "joueurs actifs", prec(x => fmt(x.parJoueur.length)));
+  chiffre(s, 9.9, 1.5, 2.8, fmt(b.tournois.length), "tournois différents", prec(x => fmt(x.tournois.length)));
+  F.essentiel.forEach((t, k) => { const y = 3.65 + k * 0.8;
+    s.addShape(pres.ShapeType.ellipse, { x: 0.6, y, w: 0.5, h: 0.5, fill: { color: K.accent }, line: { color: K.accent, width: 0 } });
+    texte(s, String(k + 1), { x: 0.6, y, w: 0.5, h: 0.5, fontSize: 16, bold: true, align: "center", valign: "middle", color: K.fonce });
+    texte(s, t, { x: 1.35, y, w: 11.3, h: 0.5, fontSize: 18, valign: "middle" }); });
+
+  // 3. activité, mois par mois jusqu'à la fin de la période
+  const mois = [...ps[ps.length - 1].mois].filter(m => m <= [...p.mois].pop() && m <= AUJ.slice(0, 7)), uniq = matchsClubUniques().filter(m => m.joueursClub.some(j => jeuneOk(j.licence, j.nom)));
+  const compte = ic => mois.map(m => uniq.filter(x => !!x.interclub === ic && x.date.startsWith(m)).length);
+  s = diapo(F.titres.activite, "Une participation = un joueur engagé dans un tournoi. Le graphique part du début de la saison pour situer la période. " + perimetre);
+  s.addChart(pres.ChartType.bar, [{ name: "Tournois", labels: mois.map(fMois), values: compte(false) }, { name: "Interclubs", labels: mois.map(fMois), values: compte(true) }],
+    { x: 0.6, y: 1.5, w: 8.1, h: 5.2, ...axes(), barDir: "col", barGrouping: "stacked", barGapWidthPct: 60, chartColors: [K.vert, K.accent], title: "Matchs joués par mois", showLegend: true, legendPos: "b", legendFontSize: 12, legendColor: K.gris, legendFontFace: "Calibri", showValue: false });
+  chiffre(s, 9.2, 1.5, 3.5, fmt(b.participations), "participations à un tournoi", prec(x => fmt(x.participations)));
+  chiffre(s, 9.2, 3.3, 3.5, fmt(b.tournoi.j), "matchs en tournoi", `${pct(b.tournoi.pct)} de victoires`);
+  chiffre(s, 9.2, 5.1, 3.5, fmt(b.ic.j), "matchs d'interclubs", b.ic.j ? `${pct(b.ic.pct)} de victoires` : "");
+
+  // 4. tableaux
+  if (F.tableaux.length) {
+    s = diapo(F.titres.tableaux, "Point fort et point faible parmi les tableaux comptant au moins 20 matchs. " + perimetre);
+    const enrouge = F.faible && F.faible.pct < 50 ? F.faible.c : null;
+    s.addChart(pres.ChartType.bar, [{ name: "% de victoire", labels: F.tableaux.map(x => x.l), values: F.tableaux.map(x => Math.round(x.pct)) }],
+      { x: 0.6, y: 1.5, w: 7.2, h: 5.2, ...axes(), barDir: "col", barGapWidthPct: 55, chartColors: F.tableaux.map(x => x.c === enrouge ? K.rouge : x.c === F.fort?.c ? K.vert : K.clair), title: "% de victoire par tableau", valAxisMinVal: 0, valAxisMaxVal: 100, valAxisMajorUnit: 25, showLegend: false, showValue: true, dataLabelPosition: "outEnd", dataLabelFormatCode: '0" %"' });
+    s.addTable([tete([["Tableau"], ["Matchs", "right"], ["% vict.", "right"], ...(F.avant ? [[F.avant.p.label, "right"]] : [])]),
+      ...CATS_BILAN.filter(([cat]) => b.parCat[cat].j).map(([cat, l]) => [cel(l), cel(fmt(b.parCat[cat].j), { align: "right" }), cel(pct(b.parCat[cat].pct), { align: "right", bold: true }), ...(F.avant ? [cel(pct(F.avant.b.parCat[cat].pct), { align: "right", color: K.gris })] : [])])],
+      tableOpt({ x: 8.2, y: 1.6, w: 4.5, colW: F.avant ? [1.75, 0.9, 0.95, 0.9] : [2.1, 1.2, 1.2], rowH: 0.48 }));
+    texte(s, "Un mixte compte pour les hommes et pour les femmes.", { x: 8.2, y: 6.3, w: 4.5, h: 0.3, fontSize: 12, color: K.gris });
+  }
+
+  // 5. interclubs
+  if (F.eqs.length) {
+    s = diapo(F.titres.ic, "Rencontres de la période d'après les feuilles icbad. Classement et objectif : situation à la date des données. État de l'objectif : projection à rythme constant.");
+    s.addTable([tete([["Équipe"], ["Division"], ["V – N – D", "center"], ["Matchs gagnés", "right"], ["Classement actuel", "center"], ["Objectif"]]),
+      ...F.eqs.map(x => [cel(`Équipe ${x.e.numero}`, { bold: true }), cel(x.e.division), cel(`${x.V} – ${x.N} – ${x.D}`, { align: "center" }), cel(`${x.b.v}/${x.b.j}  (${pct(x.b.pct)})`, { align: "right" }),
+        cel(`${ordinal(x.e.rang)} sur ${x.e.nb_equipes}`, { align: "center", bold: x.e.rang === 1 }), cel(x.obj ? `${x.obj.libelle} : ${x.obj.etat[1]}` : "–", { color: x.obj ? (x.obj.etat[0] === "ko" ? K.rouge : x.obj.etat[0] === "ok" ? K.vert : K.encre) : K.gris, bold: !!x.obj })])],
+      tableOpt({ x: 0.6, y: 1.5, w: 12.1, colW: [1.7, 1.4, 1.9, 2.5, 2.1, 2.5], rowH: 0.58, fontSize: 15 }));
+    const mg = F.eqs.reduce((a, x) => a + x.b.v, 0), mj = F.eqs.reduce((a, x) => a + x.b.j, 0);
+    texte(s, `${fmt(mg)} matchs gagnés sur ${fmt(mj)} (${pct(mg / mj * 100)}), toutes équipes confondues.`, { x: 0.6, y: 1.5 + 0.58 * (F.eqs.length + 1) + 0.35, w: 12.1, h: 0.4, fontSize: 18, color: K.vert, bold: true });
+  }
+
+  // 6. tournois
+  if (b.tournois.length) {
+    s = diapo(F.titres.tournois, "Meilleur et moins bon bilan parmi les tournois adultes avec au moins 5 joueurs du club. " + perimetre);
+    s.addTable([tete([["Tournois les plus suivis"], ["Joueurs", "right"], ["% vict.", "right"], ["Pts cote", "right"]]),
+      ...b.tournois.slice().sort((x, y) => y.joueurs - x.joueurs || y.matchs - x.matchs).slice(0, 8).map(t => [cel(`${court(t.nom, 44)}  (${fDate(t.date)})`), cel(t.joueurs, { align: "right" }), cel(pct(t.pct), { align: "right" }), cel(signed(Math.round(t.points)), { align: "right", bold: true, color: coulPts(t.points) })])],
+      tableOpt({ x: 0.6, y: 1.5, w: 8.0, colW: [4.9, 0.95, 1.05, 1.1], rowH: 0.52 }));
+    [[F.meilleur, "Meilleur bilan", K.vert], [F.pire, "Bilan le plus difficile", K.rouge]].forEach(([t, l, coul], k) => { if (!t) return; const y = 1.5 + k * 2.5;
+      bloc(s, 9.0, y, 3.7, 2.2); texte(s, l, { x: 9.25, y: y + 0.18, w: 3.2, h: 0.3, fontSize: 13, color: K.gris });
+      texte(s, pct(t.pct), { x: 9.25, y: y + 0.5, w: 3.2, h: 0.65, fontSize: 36, bold: true, color: coul, valign: "middle" });
+      texte(s, court(t.nom, 60), { x: 9.25, y: y + 1.2, w: 3.2, h: 0.52, fontSize: 14, bold: true }); texte(s, `${t.joueurs} joueurs · ${t.victoires}/${t.matchs} matchs`, { x: 9.25, y: y + 1.78, w: 3.2, h: 0.28, fontSize: 12, color: K.gris }); });
+  }
+
+  // 7. joueurs
+  const barres = (xs, val, titre, color, x, w) => s.addChart(pres.ChartType.bar, [{ name: titre, labels: xs.map(r => r.j.nom), values: xs.map(val) }],
+    { x, y: 1.5, w, h: 5.2, ...axes(), barDir: "bar", catAxisOrientation: "maxMin", barGapWidthPct: 45, chartColors: [color], title: titre, valAxisHidden: true, valGridLine: { style: "none" }, showLegend: false, showValue: true, dataLabelPosition: "outEnd", dataLabelFormatCode: "#,##0" });
+  if (F.actifs.length) {
+    s = diapo(F.titres.joueurs, "Points de cote : somme des points gagnés et perdus sur la période, trois tableaux confondus. Matchs : tous les matchs du joueur, internes compris.");
+    if (F.hausses.length) barres(F.hausses, r => Math.round(r.pts), "Points de cote gagnés", K.vert, 0.6, 5.9);
+    barres(F.actifs, r => r.b.j, "Matchs joués", K.accent, F.hausses.length ? 6.8 : 0.6, F.hausses.length ? 5.9 : 12.1);
+  }
+
+  // 8. jeunes
+  if (F.jeunes) {
+    const j = F.jeunes, prog = j.parJoueur.filter(x => x.pts > 0).sort((x, y) => y.pts - x.pts).slice(0, 8);
+    s = diapo(F.titres.jeunes, "Jeunes : Minibad à Junior (U9 à U19), classés D7 ou mieux. " + perimetre);
+    chiffre(s, 0.6, 1.5, 3.5, fmt(j.parJoueur.length), "jeunes actifs");
+    chiffre(s, 0.6, 3.3, 3.5, fmt(j.tous.j), "matchs joués", `${pct(j.tous.pct)} de victoires`);
+    chiffre(s, 0.6, 5.1, 3.5, fmt(j.participations), "participations à un tournoi");
+    if (prog.length) barres(prog, r => Math.round(r.pts), "Plus fortes progressions (points de cote)", K.vert, 4.6, 8.1);
+  }
+
+  // 9. suite : sujets à discuter et échéances
+  if (F.sujets.length || F.prochaines.length) {
+    s = diapo(F.titres.suite, "Sujets repérés automatiquement d'après les chiffres de la période : à compléter avec la connaissance du terrain (blessures, disponibilités, entraînement).");
+    F.sujets.forEach(([t, d], k) => { const y = 1.5 + k * 1.3; bloc(s, 0.6, y, 7.6, 1.12);
+      texte(s, t, { x: 0.85, y: y + 0.12, w: 7.1, h: 0.35, fontSize: 17, bold: true, color: K.fonce }); texte(s, d, { x: 0.85, y: y + 0.5, w: 7.1, h: 0.54, fontSize: 14, fit: "shrink" }); });
+    const pro = F.prochaines, x = F.sujets.length ? 8.6 : 0.6;
+    if (pro.length) { texte(s, "Prochaines rencontres d'interclubs", { x, y: 1.5, w: 4.1, h: 0.35, fontSize: 17, bold: true, color: K.fonce });
+      s.addTable([tete([["Équipe"], ["Date"], ["Adversaires"]]), ...pro.map(({ e, date, adv }) => [cel(e.numero, { bold: true }), cel(fDate(date)), cel(adv.join(", "))])], tableOpt({ x, y: 2.0, w: 4.1, colW: [0.85, 1.0, 2.25], rowH: 0.5 })); }
+  }
+  const fichier = `Bilan GAB38 ${DATA.saison} - ${p.label}${state.publicClub !== "tous" ? ` (${state.publicClub})` : ""}.pptx`;
+  const zip = await window.JSZip.loadAsync(await pres.write({ outputType: "arraybuffer" }));
+  for (const [nom, f] of Object.entries(zip.files)) if (f.dir) delete zip.files[nom];  // des services en ligne refusent les entrées de dossier
+  const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE", mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = fichier;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
 /* ---------- démarrage */

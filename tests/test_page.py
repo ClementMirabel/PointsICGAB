@@ -52,11 +52,38 @@ class TestPage(unittest.TestCase):
         joueur = df.CLUB["Arthur ALPHA"][1]
         pages = ["", "#club/classement", "#club/competitions", "#club/categories", "#club/profil", "#club/records",
                  "#club/detail/clutch/SH", "#club/detail/outsider/Club%20(tous%20tableaux)", "#club/detail/or/Club%20(tous%20tableaux)",
-                 "#club/tournoi/0", "#club/suivi", "#club/paires", "#club/weekend", "#club/actus", "#club/objectifs", f"#comparer/{joueur},{df.CLUB['Cyril CHARLIE'][1]}", "#ic", "#ic/pilotage", "#ic/1", "#ic/2", "#ic/adv/9100", "#plan", f"#joueur/{joueur}"]
+                 "#club/tournoi/0", "#club/suivi", "#club/paires", "#club/weekend", "#club/bilan", "#club/bilan/saison", "#club/actus", "#club/objectifs", f"#comparer/{joueur},{df.CLUB['Cyril CHARLIE'][1]}", "#ic", "#ic/pilotage", "#ic/1", "#ic/2", "#ic/adv/9100", "#plan", f"#joueur/{joueur}"]
         for ancre in pages:
             with self.subTest(page=ancre):
                 self.aller(ancre)
                 self.verifier_sans_erreur(ancre)
+
+    def test_bilans_par_periode(self):
+        self.aller("#club/bilan")
+        for dec in ("saison", "civil", "mois"):
+            with self.subTest(decoupage=dec):
+                # les périodes se partagent la saison : leurs matchs s'additionnent, et la saison vaut l'Aperçu
+                r = self.js("""(() => { const ps = periodesBilan('%s'), n = p => bilanPeriode(p).tous.j;
+                    return [ps.filter(p => !p.total).map(n).reduce((a, b) => a + b, 0), n(ps.find(p => p.total)), matchsClubUniques().length]; })()""" % dec)
+                self.assertEqual(r[0], r[2])
+                self.assertEqual(r[1], r[2])
+        trimestres = self.js("periodesBilan('saison').filter(p => !p.total).map(p => [p.k, [...p.mois].map(m => m.slice(5)).join()])")
+        self.assertEqual(trimestres[0], ["T1", "09,10,11"])
+        feuilles = self.js("""(() => { const ps = periodesBilan('saison'), b = new Map(ps.map(p => [p.k, bilanPeriode(p)]));
+            return feuillesBilan(ps, b, ps[0]).map(f => [f.nom, f.lignes.length, f.lignes.every(l => l.length <= f.entetes.length)]); })()""")
+        self.assertEqual([f[0] for f in feuilles][:3], ["Comparatif", "Joueurs T1", "Tournois T1"])
+        self.assertTrue(all(n and ok for _, n, ok in feuilles))
+        # présentation : messages calculés pour chaque période, sans valeur manquante, et filtre inchangé
+        for textes in self.js("""(() => { const ps = periodesBilan('saison'), b = new Map(ps.map(p => [p.k, bilanPeriode(p)]));
+                return ps.map(p => { const f = faitsBilan(ps, b, p); return [...Object.values(f.titres), ...f.essentiel, ...f.sujets.flat()]; }); })()"""):
+            self.assertGreater(len(textes), 8)
+            for t in textes:
+                self.assertNotRegex(t, r"undefined|NaN|null|Infinity")
+        self.assertEqual(self.js("state.publicClub"), "tous")
+        self.d.execute_script("document.querySelector('#bilanDec [data-d=mois]').click()")
+        time.sleep(0.4)
+        self.verifier_sans_erreur("bilan par mois")
+        self.d.execute_script("localStorage.removeItem('decoupageBilan')")
 
     def test_resultats_du_weekend(self):
         self.aller("#club/weekend")
