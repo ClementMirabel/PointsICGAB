@@ -10,6 +10,10 @@ on:
     # lundi 05:00 UTC : page régénérée avec les résultats d'interclubs du
     # week-end relus sur icbad (sans myffbad) - GitHub peut le retarder
     - cron: "0 5 * * 1"
+    # lundi 11:23 UTC (12h23 à Paris en hiver) : résultats du week-end relus
+    # sur myffbad, y compris ceux en attente de validation. Programmé en début
+    # d'après-midi car GitHub lance souvent ces tâches des heures en retard
+    - cron: "23 11 * * 1"
   push:
     branches: [ main ]
     paths:
@@ -31,9 +35,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "complet : myffbad + icbad (~35 min) ; page : interclubs relus sur icbad, sans myffbad (~3 min)"
+        description: "complet : export de la semaine (~35 min) ; resultats : derniers résultats myffbad sans toucher au suivi hebdomadaire (~35 min) ; page : interclubs seuls, sans myffbad (~3 min)"
         type: choice
-        options: [complet, page]
+        options: [complet, resultats, page]
         default: complet
 
 permissions:
@@ -43,6 +47,10 @@ jobs:
   # Mode du run :
   #  - "complet" (jeudi, lancement manuel, ou push sans dump disponible) :
   #    récupération myffbad + icbad, ~35 min ;
+  #  - "resultats" (lundi après-midi, ou lancement manuel) : même
+  #    récupération, pour les tournois du week-end (souvent en attente de
+  #    validation), mais les repères hebdomadaires du jeudi ne bougent pas et
+  #    la release Excel n'est pas remplacée ;
   #  - "page" (push sur main, lundi matin, ou lancement manuel en mode page) :
   #    tests, puis page et Excel régénérés depuis le dernier dump (branche
   #    "donnees"), sans solliciter myffbad ; les interclubs sont relus sur
@@ -59,6 +67,7 @@ jobs:
           CHOIX: ${{ github.event.inputs.mode }}
         run: |
           MODE=complet
+          if [ "$CRON" = "23 11 * * 1" ] || [ "$CHOIX" = "resultats" ]; then MODE=resultats; fi
           if [ "$GITHUB_EVENT_NAME" = "push" ] || [ "$CRON" = "0 5 * * 1" ] || [ "$CHOIX" = "page" ]; then
             # mode page seulement si un dump existe (sinon export complet)
             if gh api "repos/$GITHUB_REPOSITORY/contents/statsJoueurs.json.gz?ref=donnees" --silent 2>/dev/null; then
@@ -95,7 +104,7 @@ jobs:
   # export complet : étapes dans .github/actions/export-complet
   export-stats:
     needs: preparer
-    if: ${{ needs.preparer.outputs.mode == 'complet' }}
+    if: ${{ needs.preparer.outputs.mode != 'page' }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
@@ -103,6 +112,7 @@ jobs:
       - uses: ./.github/actions/export-complet
         with:
           tentative: "1"
+          mode: ${{ needs.preparer.outputs.mode }}
           licence: ${{ secrets.MYFFBAD_LICENCE }}
           mot-de-passe: ${{ secrets.MYFFBAD_PASSWORD }}
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -111,7 +121,7 @@ jobs:
   # machines GitHub n'arrivent pas à joindre myffbad.fr
   export-stats-2:
     needs: [preparer, export-stats]
-    if: ${{ always() && needs.preparer.outputs.mode == 'complet' && needs.export-stats.result == 'failure' }}
+    if: ${{ always() && needs.preparer.outputs.mode != 'page' && needs.export-stats.result == 'failure' }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
@@ -119,6 +129,7 @@ jobs:
       - uses: ./.github/actions/export-complet
         with:
           tentative: "2"
+          mode: ${{ needs.preparer.outputs.mode }}
           licence: ${{ secrets.MYFFBAD_LICENCE }}
           mot-de-passe: ${{ secrets.MYFFBAD_PASSWORD }}
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -150,6 +161,7 @@ jobs:
           gunzip -c "$RUNNER_TEMP/donnees/statsJoueurs.json.gz" > statsJoueurs.json
           cp "$RUNNER_TEMP/donnees/historique_valeurs.json" . 2>/dev/null || true
           cp "$RUNNER_TEMP/donnees/statsJoueurs_precedent.json" . 2>/dev/null || true
+          cp "$RUNNER_TEMP/donnees/statsJoueurs_hebdo.json" . 2>/dev/null || true
 
       - name: Rebuild page and Excel from the dump (fresh icbad results)
         run: python -u statsJoueurs.py --from-json statsJoueurs.json --icbad

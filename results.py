@@ -450,6 +450,9 @@ def parse_results(soup, mon_nom=None):
                 "est_interclub": evenement.startswith("Interclubs"),
                 "tableau_ou_rencontre": cells[2].get_text(strip=True),
                 "points": cells[3].get_text(strip=True),
+                # triangle orange "Résultat en attente, intégré le 13/12/2026" :
+                # compté comme les autres, mais ses points peuvent encore changer
+                "en_attente": any("en attente" in x["title"].lower() for x in cells[3].find_all(title=True)),
                 "matchs": [],
             }
             events.append(pending_event)

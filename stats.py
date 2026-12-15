@@ -787,6 +787,7 @@ def build_player_stats(player, events_par_tableau):
             "victoire": m["victoire"],
             "sets_detail": m["sets_detail"],
             "est_interclub": e["est_interclub"],
+            "en_attente": e.get("en_attente", False),  # pas encore validé sur myffbad
             "intra_club": bool(m["clubs_adverses"]) and all(c == results.MY_CLUB for c in m["clubs_adverses"]),
             "points_cote": m["points_cote"],
             "noms_adverses": m["noms_adverses"],

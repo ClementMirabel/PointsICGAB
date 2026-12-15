@@ -36,6 +36,10 @@ RESUME_NOM = "statsJoueurs_resume.json"
 # pour qu'une page régénérée plus tard (--from-json) compare toujours à la
 # même référence, et non à son propre résumé
 PRECEDENT_NOM = "statsJoueurs_precedent.json"
+# résumé du dernier export complet (jeudi) : republié tel quel par les mises à
+# jour intermédiaires (lundi, push), pour que l'export suivant se compare
+# toujours au jeudi précédent
+HEBDO_NOM = "statsJoueurs_hebdo.json"
 
 _DATE_ISO = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -230,6 +234,7 @@ def _joueur_payload(s):
         "matchs": [{
             "date": m["date"], "tableau": m["tableau"], "evenement": m["evenement"],
             "interclub": m["est_interclub"], "equipe": m.get("equipe"), "intra_club": m["intra_club"], "forfait": m.get("forfait", False),
+            **({"en_attente": True} if m.get("en_attente") else {}),
             "victoire": m["victoire"], "score": " / ".join(f"{a}-{b}" for a, b in m["sets_detail"]),
             "adversaires": m["noms_adverses"], "partenaire": m.get("partenaire_nom"),
             "ma_cote": _r(m["ma_cote"], 0), "cote_adverse": _r(m["adversaire_cote"], 0),
@@ -671,11 +676,12 @@ def build_payload(all_stats, interclubs=None, effectif=None, historique=None, ob
 
 
 def write_stats_html(all_stats, output_path, template_path=TEMPLATE_PATH, interclubs=None, effectif=None, historique=None,
-                     precedent=None, objectifs=None, seuils=None, date_donnees=None):
-    """date_donnees ("JJ/MM/AAAA HH:MM") : date de l'export complet dont viennent
-    les données, pour une page régénérée plus tard (--from-json) : le résumé
-    publié (resume.json, comparé par l'export suivant) garde cette date, sinon
-    l'Aperçu du jeudi suivant afficherait « depuis le » jour de la régénération."""
+                     precedent=None, objectifs=None, seuils=None, date_donnees=None, resume_hebdo=None):
+    """resume_hebdo : résumé du dernier export complet, publié à la place de
+    celui des données affichées (mise à jour du lundi, régénération) : c'est
+    à lui que se compare l'export suivant (Aperçu, « depuis le ... »).
+    date_donnees ("JJ/MM/AAAA HH:MM") : à défaut de resume_hebdo, date donnée
+    au résumé calculé, celle des données et non de la régénération."""
     with open(template_path, encoding="utf-8") as f:
         template = f.read()
     assert DATA_PLACEHOLDER in template, f"{DATA_PLACEHOLDER} absent du gabarit {template_path}"
@@ -686,7 +692,7 @@ def write_stats_html(all_stats, output_path, template_path=TEMPLATE_PATH, interc
     with open(os.path.join(dossier, PRECEDENT_NOM), "w", encoding="utf-8") as f:
         json.dump(payload["precedent"], f, ensure_ascii=False, default=_json_default)
     with open(os.path.join(dossier, RESUME_NOM), "w", encoding="utf-8") as f:
-        json.dump({**resume(payload), **({"genere_le": date_donnees} if date_donnees else {})},
+        json.dump(resume_hebdo or {**resume(payload), **({"genere_le": date_donnees} if date_donnees else {})},
                   f, ensure_ascii=False, default=_json_default)
     calendriers_ics(interclubs, os.path.dirname(os.path.abspath(output_path)))
     # JSON compact (sans espaces) : ~10 % de moins à charger

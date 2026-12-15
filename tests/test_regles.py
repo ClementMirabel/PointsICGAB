@@ -162,6 +162,61 @@ class TestRegles(unittest.TestCase):
             self.assertEqual(contenu.count("BEGIN:VEVENT"), len(self.ic["equipes"][0]["rencontres"]))
             self.assertIn("TZID=Europe/Paris", contenu)
 
+    def test_resultat_en_attente(self):
+        from bs4 import BeautifulSoup
+        ligne = ('<tr><td>13 décembre 2026</td><td>Tournoi fictif</td><td>N2</td><td><div><span>90</span>'
+                 '<span title="{}"><svg data-testid="result-status-icon"></svg></span></div></td><td>Voir les matchs</td></tr>')
+        html = ('<div data-testid="player-results"><table data-testid="table"><tbody>'
+                + ligne.format("Résultat en attente, intégré le 13/12/2026") + ligne.format("Résultat validé")
+                + "</tbody></table></div>")
+        events = results.parse_results(BeautifulSoup(html, "html.parser"))
+        self.assertEqual([e["en_attente"] for e in events], [True, False])
+        self.assertEqual(events[0]["points"], "90")
+
+    def test_resume_hebdo_republie_tel_quel(self):
+        import json
+        hebdo = {"genere_le": "10/12/2026 15:36", "matchs": 1}
+        with tempfile.TemporaryDirectory() as tmp:
+            export_web.write_stats_html(self.all_stats, os.path.join(tmp, "page.html"), interclubs=self.ic,
+                                        effectif=self.effectif, precedent={}, resume_hebdo=hebdo)
+            with open(os.path.join(tmp, export_web.RESUME_NOM), encoding="utf-8") as f:
+                self.assertEqual(json.load(f), hebdo)
+
+    def test_mise_a_jour_sans_suivi(self):
+        """Lundi : données récupérées, mais historique et résumé hebdomadaire inchangés ; jeudi : les deux avancent."""
+        import json
+        import pathlib
+        from unittest import mock
+        import statsJoueurs as sj
+        lire = lambda nom: json.loads(pathlib.Path(tmp, nom).read_text(encoding="utf-8"))
+        hebdo = {"genere_le": "10/12/2026 15:36", "matchs": 1}
+        ancien = {"genere_le": "03/12/2026 09:00", "matchs": 0}
+        with tempfile.TemporaryDirectory() as tmp:
+            for nom, contenu in ((export_web.HEBDO_NOM, hebdo), (export_web.PRECEDENT_NOM, ancien),
+                                 (historique_ic.FICHIER, self.hist)):
+                with open(os.path.join(tmp, nom), "w", encoding="utf-8") as f:
+                    json.dump(contenu, f)
+            avant = lire(historique_ic.FICHIER)
+            session = mock.MagicMock()
+            with mock.patch.multiple(sj, APP_DIR=tmp, new_driver=mock.Mock(), login=mock.Mock(return_value=True),
+                                     get_credentials=mock.Mock(return_value=("x", "x")),
+                                     scrape_all=mock.Mock(return_value=self.all_stats),
+                                     completer_points_cote_ic=mock.Mock(),
+                                     collecter_interclubs=mock.Mock(return_value=self.ic)), \
+                    mock.patch.multiple(sj.roster, new_session=mock.Mock(return_value=session),
+                                        build_players=mock.Mock(return_value=[]), fetch_seuils=mock.Mock(return_value=None)), \
+                    mock.patch.object(sj.export_web, "effectif_payload", return_value=self.effectif):
+                sj.main(None, suivi=False)
+                self.assertEqual(lire(historique_ic.FICHIER), avant)
+                self.assertEqual(lire(export_web.HEBDO_NOM), hebdo)
+                self.assertEqual(lire(export_web.RESUME_NOM), hebdo)
+                self.assertEqual(lire(export_web.PRECEDENT_NOM), ancien)
+                sj.main(None)
+                self.assertEqual(lire(export_web.PRECEDENT_NOM), hebdo)  # le jeudi se compare au jeudi précédent
+                self.assertNotEqual(lire(historique_ic.FICHIER), avant)
+                self.assertEqual(lire(export_web.HEBDO_NOM), lire(export_web.RESUME_NOM))
+                self.assertNotEqual(lire(export_web.HEBDO_NOM), hebdo)
+
     def test_resume_garde_la_date_des_donnees(self):
         import json
         with tempfile.TemporaryDirectory() as tmp:

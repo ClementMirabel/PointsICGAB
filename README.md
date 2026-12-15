@@ -65,9 +65,10 @@ Liens fixes, toujours vers la dernière version :
 
 ### Fonctionnement
 
-Le workflow [`weekly-export.yml`](.github/workflows/weekly-export.yml) a deux modes :
+Le workflow [`weekly-export.yml`](.github/workflows/weekly-export.yml) a trois modes :
 
 - **export complet** — chaque jeudi à 01:00 UTC, ou lancement manuel (Actions → « Run workflow ») : étapes ci-dessous, ~35 min. Certaines machines GitHub n'arrivent pas à joindre myffbad.fr : un test de connexion (30 s) le détecte et l'export est relancé une fois sur une autre machine ([`export-complet`](.github/actions/export-complet/action.yml), utilisé par les deux tentatives) ;
+- **résultats** — chaque lundi à 11:23 UTC, ou lancement manuel avec le mode « resultats » : même récupération que l'export complet (~35 min), pour intégrer les tournois du week-end dès qu'ils sont sur myffbad, y compris « en attente » de validation (signalés sur la fiche joueur, leurs points peuvent encore changer). Les repères hebdomadaires restent ceux du jeudi (écarts de l'Aperçu, évolutions, cotes J-10, valeurs figées) et la release Excel n'est pas remplacée. GitHub lance souvent ces tâches avec plusieurs heures de retard ;
 - **régénération** — à chaque push sur `main` qui touche le code, chaque lundi à 05:00 UTC, ou en lancement manuel avec le mode « page » : tests, puis page et Excel recalculés depuis le dump du dernier export complet (`--from-json --icbad`), sans accès à myffbad (~3 min). Les interclubs sont relus sur icbad, ce qui intègre les rencontres du week-end dès le lundi ; les points de cote, eux, attendent l'export du jeudi (myffbad). Si aucun dump n'existe encore, c'est un export complet.
 
 Export complet :
@@ -86,7 +87,8 @@ Données conservées entre deux runs :
 |---|---|---|
 | `historique_valeurs.json` | branche `donnees` du dépôt | valeurs figées par week-end d'interclubs, et instantané de chaque export (cotes de tout l'effectif → cotes J-10 ; indices de forme → tendances) |
 | `resume.json` | publié avec la page | chiffres clés, comparés par l'export suivant (Aperçu) |
-| `statsJoueurs.json.gz` | branche `donnees` | dump du dernier export complet, utilisé par les régénérations |
+| `statsJoueurs.json.gz` | branche `donnees` | dump de la dernière récupération myffbad (jeudi ou lundi), utilisé par les régénérations |
+| `statsJoueurs_hebdo.json` | branche `donnees` | résumé du dernier export complet : référence de l'export suivant, republié tel quel entre deux jeudis |
 | `statsJoueurs_precedent.json` | branche `donnees` | résumé auquel ce dump a été comparé : une régénération garde les mêmes écarts dans l'Aperçu |
 
 ### Tests et alertes
@@ -107,6 +109,7 @@ Données conservées entre deux runs :
 pip install -r requirements.txt
 python pointsIC.py                       # -> pointsIC.xlsx
 python statsJoueurs.py                   # export complet (~35 min, demande licence et mot de passe myffbad)
+python statsJoueurs.py --sans-suivi      # idem, sans toucher aux repères hebdomadaires (mode « resultats »)
 python statsJoueurs.py 06627061 00123456 # juste ces licences (test rapide)
 python statsJoueurs.py --from-json statsJoueurs.json  # régénère Excel + page depuis un dump, sans scraper
 python statsJoueurs.py --from-json statsJoueurs.json --icbad  # idem, interclubs relus sur icbad

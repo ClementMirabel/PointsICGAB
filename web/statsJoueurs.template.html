@@ -187,6 +187,7 @@ abbr.jeune { text-decoration: none; display: inline-block; font-size: 10px; font
 .prof.ok { background: rgba(12,163,12,.10); }
 .prof.warn { background: rgba(250,178,25,.16); }
 .prof.ko { background: rgba(208,59,59,.12); }
+.tag.attente { background: rgba(250,178,25,.18); color: var(--ink); }
 .tag.charge { background: rgba(250,178,25,.18); color: var(--ink); }
 .actus .actu { display: grid; grid-template-columns: 26px 1fr; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--grid); font-size: 13.5px; }
 .actus .actu:last-child { border-bottom: 0; }
@@ -855,7 +856,7 @@ function drawMatchs(j) {
     ${ms.map(m => `<tr>
       <td class="num" style="white-space:nowrap">${fDate(m.date)}</td>
       <td><span class="res ${m.victoire ? "v" : "d"}" title="${m.victoire ? "Victoire" : "Défaite"}">${m.victoire ? "V" : "D"}</span></td>
-      <td><span class="tagsw"><i style="background:${TC[m.tableau]}"></i>${TL[m.tableau]}</span> ${esc(m.evenement)}${m.equipe != null ? ` <span class="eq">Éq. ${m.equipe}</span>` : ""}${m.forfait ? ' <span class="tag">forfait</span>' : ""}${m.intra_club ? ' <span class="tag">interne</span>' : ""}
+      <td><span class="tagsw"><i style="background:${TC[m.tableau]}"></i>${TL[m.tableau]}</span> ${esc(m.evenement)}${m.equipe != null ? ` <span class="eq">Éq. ${m.equipe}</span>` : ""}${m.forfait ? ' <span class="tag">forfait</span>' : ""}${m.intra_club ? ' <span class="tag">interne</span>' : ""}${m.en_attente ? ' <span class="tag attente" title="Résultat pas encore validé sur myffbad : les points peuvent changer">en attente</span>' : ""}
         ${m.partenaire ? `<div class="small muted">avec ${esc(m.partenaire)}</div>` : ""}</td>
       <td>${m.adversaires.map(esc).join(" / ")}</td>
       <td class="num" style="white-space:nowrap">${esc(m.score)}</td>

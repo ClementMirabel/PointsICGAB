@@ -775,7 +775,32 @@ def joueur_est_eligible(player):
     return meilleur in roster.TABLEAUX and roster.TABLEAUX.index(meilleur) <= roster.TABLEAUX.index(seuil)
 
 
-def main(licence_filter):
+def _lire_json(nom):
+    chemin = os.path.join(APP_DIR, nom)
+    if not os.path.exists(chemin):
+        return None
+    with open(chemin, encoding="utf-8") as f:
+        return json.load(f) or {}
+
+
+def lire_resume_hebdo():
+    """Résumé du dernier export complet : fichier conservé sur la branche
+    "donnees", à défaut celui publié avec la page. None si aucun des deux."""
+    return _lire_json(export_web.HEBDO_NOM) or export_web.resume_precedent()
+
+
+def sauver_resume_hebdo(resume):
+    if resume:
+        with open(os.path.join(APP_DIR, export_web.HEBDO_NOM), "w", encoding="utf-8") as f:
+            json.dump(resume, f, ensure_ascii=False)
+
+
+def main(licence_filter, suivi=True):
+    """suivi=False (--sans-suivi, mise à jour du lundi) : mêmes données
+    récupérées, dont les tournois du week-end encore en attente de validation,
+    mais les repères hebdomadaires restent ceux du dernier export complet -
+    résumé comparé par l'Aperçu, instantanés (évolutions, Actualités, cotes
+    de J-10) et valeurs figées des week-ends d'interclubs."""
     print("Récupération du roster du club...")
     with roster.new_session() as session:
         players = roster.build_players(session)
@@ -833,12 +858,20 @@ def main(licence_filter):
     # valeurs des joueurs figées pour les week-ends d'interclubs qui viennent de se terminer
     chemin_hist = os.path.join(APP_DIR, historique_ic.FICHIER)
     historique = historique_ic.charger(chemin_hist)
+    hebdo = lire_resume_hebdo()
+    if not suivi:
+        sauver_resume_hebdo(hebdo)
+        ecrire_exports(all_stats, interclubs, effectif, historique, _lire_json(export_web.PRECEDENT_NOM),
+                       seuils, resume_hebdo=hebdo)
+        return
     ajoutes = historique_ic.mettre_a_jour(historique, interclubs, effectif)
     historique_ic.ajouter_export(historique, all_stats, effectif)  # cotes J-10, tendances de forme
     historique_ic.sauver(historique, chemin_hist)
     print(f"Historique des valeurs IC : {len(historique['weekends'])} week-end(s)"
           + (f", ajouté(s) : {', '.join(ajoutes)}" if ajoutes else ", rien de nouveau"))
-    ecrire_exports(all_stats, interclubs, effectif, historique, seuils=seuils)
+    ecrire_exports(all_stats, interclubs, effectif, historique, hebdo, seuils)
+    if not licence_filter:  # ce résumé devient la référence de la semaine
+        sauver_resume_hebdo(_lire_json(export_web.RESUME_NOM))
 
 
 def scrape_resultats(driver, licence, nom):
@@ -921,7 +954,7 @@ def collecter_interclubs():
 
 
 def ecrire_exports(all_stats, interclubs=None, effectif=None, historique=None, precedent=None, seuils=None,
-                   date_donnees=None):
+                   date_donnees=None, resume_hebdo=None):
     """Excel + page web (HTML autonome) - all_stats déjà normalisé."""
     output_path = os.path.join(APP_DIR, "statsJoueurs.xlsx")
     export_excel.write_stats_excel(all_stats, output_path)
@@ -929,7 +962,7 @@ def ecrire_exports(all_stats, interclubs=None, effectif=None, historique=None, p
                                             interclubs=interclubs, effectif=effectif, historique=historique,
                                             precedent=precedent,
                                             objectifs=export_web.charger_objectifs(os.path.join(APP_DIR, export_web.OBJECTIFS_NOM)),
-                                            seuils=seuils, date_donnees=date_donnees)
+                                            seuils=seuils, date_donnees=date_donnees, resume_hebdo=resume_hebdo)
     print(f"\n{len(all_stats)} joueur(s) traité(s) -> {output_path}, {html_path}")
 
 
@@ -963,17 +996,14 @@ def main_from_json(path, relire_interclubs=False):
     historique = historique_ic.charger(os.path.join(APP_DIR, historique_ic.FICHIER))
     # même référence que l'export complet pour les écarts de l'Aperçu (sinon
     # la page se comparerait à son propre résumé publié)
-    precedent = None
-    chemin_prec = os.path.join(APP_DIR, export_web.PRECEDENT_NOM)
-    if os.path.exists(chemin_prec):
-        with open(chemin_prec, encoding="utf-8") as f:
-            precedent = json.load(f) or {}
+    precedent = _lire_json(export_web.PRECEDENT_NOM)
     # seuils du dump ; dump antérieur à leur ajout : lecture directe (une requête, repli sur l'estimation si échec)
     seuils = export_web.charger_seuils(path)
     if seuils is None:
         with roster.new_session() as session:
             seuils = roster.fetch_seuils(session)
-    ecrire_exports(all_stats, interclubs, effectif, historique, precedent, seuils, export_web.date_dump(path))
+    ecrire_exports(all_stats, interclubs, effectif, historique, precedent, seuils, export_web.date_dump(path),
+                   resume_hebdo=lire_resume_hebdo())
 
 
 if __name__ == "__main__":
@@ -991,4 +1021,6 @@ if __name__ == "__main__":
         args.remove("--debug")
         main_debug(args)
     else:
-        main(set(args) if args else None)
+        suivi = "--sans-suivi" not in args
+        args = [a for a in args if a != "--sans-suivi"]
+        main(set(args) if args else None, suivi=suivi)

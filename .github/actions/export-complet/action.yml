@@ -9,6 +9,9 @@ inputs:
   tentative:
     description: "Numéro de tentative (suffixe des artefacts)"
     required: true
+  mode:
+    description: "complet, ou resultats (sans toucher au suivi hebdomadaire)"
+    default: complet
   licence:
     required: true
   mot-de-passe:
@@ -54,6 +57,9 @@ runs:
         URL="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
         if git clone --quiet --depth 1 --branch donnees "$URL" "$RUNNER_TEMP/donnees"; then
           cp "$RUNNER_TEMP/donnees/historique_valeurs.json" . 2>/dev/null || echo "pas encore d'historique"
+          # repères de la semaine : résumé du dernier export complet, et celui auquel il a été comparé
+          cp "$RUNNER_TEMP/donnees/statsJoueurs_hebdo.json" . 2>/dev/null || true
+          cp "$RUNNER_TEMP/donnees/statsJoueurs_precedent.json" . 2>/dev/null || true
         else
           # branche absente (première fois) : dépôt vide, la branche sera créée au push
           mkdir -p "$RUNNER_TEMP/donnees" && cd "$RUNNER_TEMP/donnees"
@@ -66,7 +72,7 @@ runs:
       env:
         MYFFBAD_LICENCE: ${{ inputs.licence }}
         MYFFBAD_PASSWORD: ${{ inputs.mot-de-passe }}
-      run: python -u statsJoueurs.py
+      run: python -u statsJoueurs.py ${{ inputs.mode == 'resultats' && '--sans-suivi' || '' }}
 
     - name: Upload exports
       uses: actions/upload-artifact@v4
@@ -86,10 +92,11 @@ runs:
       run: |
         gzip -9 -c statsJoueurs.json > "$RUNNER_TEMP/donnees/statsJoueurs.json.gz"
         cp historique_valeurs.json statsJoueurs_precedent.json "$RUNNER_TEMP/donnees/"
+        cp statsJoueurs_hebdo.json "$RUNNER_TEMP/donnees/" 2>/dev/null || true
         cd "$RUNNER_TEMP/donnees"
         git config user.name "github-actions[bot]"
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-        git add historique_valeurs.json statsJoueurs.json.gz statsJoueurs_precedent.json
+        git add -A
         if git diff --cached --quiet; then echo "rien de nouveau"; exit 0; fi
-        git commit --quiet -m "Export du $(date +%Y-%m-%d) : historique et dump"
+        git commit --quiet -m "Export du $(date +%Y-%m-%d) (${{ inputs.mode }})"
         git push origin donnees
