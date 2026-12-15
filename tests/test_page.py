@@ -52,11 +52,28 @@ class TestPage(unittest.TestCase):
         joueur = df.CLUB["Arthur ALPHA"][1]
         pages = ["", "#club/classement", "#club/competitions", "#club/categories", "#club/profil", "#club/records",
                  "#club/detail/clutch/SH", "#club/detail/outsider/Club%20(tous%20tableaux)", "#club/detail/or/Club%20(tous%20tableaux)",
-                 "#club/tournoi/0", "#club/suivi", "#club/paires", "#club/actus", "#club/objectifs", f"#comparer/{joueur},{df.CLUB['Cyril CHARLIE'][1]}", "#ic", "#ic/pilotage", "#ic/1", "#ic/2", "#ic/adv/9100", "#plan", f"#joueur/{joueur}"]
+                 "#club/tournoi/0", "#club/suivi", "#club/paires", "#club/weekend", "#club/actus", "#club/objectifs", f"#comparer/{joueur},{df.CLUB['Cyril CHARLIE'][1]}", "#ic", "#ic/pilotage", "#ic/1", "#ic/2", "#ic/adv/9100", "#plan", f"#joueur/{joueur}"]
         for ancre in pages:
             with self.subTest(page=ancre):
                 self.aller(ancre)
                 self.verifier_sans_erreur(ancre)
+
+    def test_resultats_du_weekend(self):
+        self.aller("#club/weekend")
+        n = self.js("document.querySelectorAll('#weTournois a.carte-lien').length")
+        while not n:  # dernier week-end d'interclubs seulement : remonter au précédent
+            avant = self.js("[...document.querySelectorAll('#club .chips a')].find(a => a.innerText.startsWith('←'))?.getAttribute('href')")
+            self.assertTrue(avant, "aucun week-end avec un tournoi")
+            self.aller(avant, 0.2)
+            n = self.js("document.querySelectorAll('#weTournois a.carte-lien').length")
+        nom = self.js("document.querySelector('#weTournois a.carte-lien .t').innerText")
+        self.d.execute_script("document.querySelector('#weTournois a.carte-lien').click()")
+        time.sleep(0.5)
+        texte = self.js("document.querySelector('#main').innerText")
+        self.assertIn(nom, texte)
+        self.assertIn("Matchs par joueur", texte)
+        self.assertGreater(self.js("document.querySelectorAll('.carte-tournoi .mt').length"), 0)
+        self.verifier_sans_erreur("détail d'un tournoi")
 
     def test_preparation(self):
         self.aller("#joueur/" + df.CLUB["Arthur ALPHA"][1])

@@ -187,6 +187,10 @@ abbr.jeune { text-decoration: none; display: inline-block; font-size: 10px; font
 .prof.ok { background: rgba(12,163,12,.10); }
 .prof.warn { background: rgba(250,178,25,.16); }
 .prof.ko { background: rgba(208,59,59,.12); }
+a.carte-lien { text-decoration: none; color: inherit; }
+a.carte-lien:hover, a.carte-lien:focus-visible { border-color: var(--s); }
+a.carte-lien .t { text-decoration: underline; }
+.carte-lien .voir { margin-top: 4px; font-size: 12px; color: var(--ink-2); }
 .tag.attente { background: rgba(250,178,25,.18); color: var(--ink); }
 .tag.charge { background: rgba(250,178,25,.18); color: var(--ink); }
 .actus .actu { display: grid; grid-template-columns: 26px 1fr; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--grid); font-size: 13.5px; }
@@ -680,7 +684,7 @@ function renderJoueur(j) {
       <div class="card scroll" id="matchs"></div></section>
     ${j.tournois.length || j.nb_interclubs ? `<section><h2>Compétitions</h2>
       <p class="hint">${j.tournois.length} tournoi(s) individuel(s), ${j.nb_interclubs} journée(s) d'interclubs.</p>
-      <div class="card">${j.tournois.map(t => `<div class="row" style="display:flex;gap:12px;padding:4px 0"><span class="num muted" style="min-width:70px">${fDate(t.date)}</span><span>${esc(t.nom)}</span><span class="tag" style="margin-left:auto">${t.type === "weekend" ? "week-end" : "soirée"}</span></div>`).join("") || `<span class="muted">Pas de tournoi individuel.</span>`}</div></section>` : ""}
+      <div class="card">${j.tournois.map(t => `<div class="row" style="display:flex;gap:12px;padding:4px 0"><span class="num muted" style="min-width:70px">${fDate(t.date)}</span><span>${lienTournoiDe(t.nom, t.date)}</span><span class="tag" style="margin-left:auto">${t.type === "weekend" ? "week-end" : "soirée"}</span></div>`).join("") || `<span class="muted">Pas de tournoi individuel.</span>`}</div></section>` : ""}
   `;
   $("#mobilePick").addEventListener("change", e => { location.hash = "joueur/" + e.target.value; });
   $("#courbeMode").addEventListener("click", e => {
@@ -856,7 +860,7 @@ function drawMatchs(j) {
     ${ms.map(m => `<tr>
       <td class="num" style="white-space:nowrap">${fDate(m.date)}</td>
       <td><span class="res ${m.victoire ? "v" : "d"}" title="${m.victoire ? "Victoire" : "Défaite"}">${m.victoire ? "V" : "D"}</span></td>
-      <td><span class="tagsw"><i style="background:${TC[m.tableau]}"></i>${TL[m.tableau]}</span> ${esc(m.evenement)}${m.equipe != null ? ` <span class="eq">Éq. ${m.equipe}</span>` : ""}${m.forfait ? ' <span class="tag">forfait</span>' : ""}${m.intra_club ? ' <span class="tag">interne</span>' : ""}${m.en_attente ? ' <span class="tag attente" title="Résultat pas encore validé sur myffbad : les points peuvent changer">en attente</span>' : ""}
+      <td><span class="tagsw"><i style="background:${TC[m.tableau]}"></i>${TL[m.tableau]}</span> ${m.interclub ? esc(m.evenement) : lienTournoiDe(m.evenement, m.date)}${m.equipe != null ? ` <span class="eq">Éq. ${m.equipe}</span>` : ""}${m.forfait ? ' <span class="tag">forfait</span>' : ""}${m.intra_club ? ' <span class="tag">interne</span>' : ""}${m.en_attente ? ' <span class="tag attente" title="Résultat pas encore validé sur myffbad : les points peuvent changer">en attente</span>' : ""}
         ${m.partenaire ? `<div class="small muted">avec ${esc(m.partenaire)}</div>` : ""}</td>
       <td>${m.adversaires.map(esc).join(" / ")}</td>
       <td class="num" style="white-space:nowrap">${esc(m.score)}</td>
@@ -926,7 +930,7 @@ function pairedBars(el, items, series, { max = 100, valFmt = v => pct(v) } = {})
 
 /* ---------- page club */
 const ONGLETS = { SH: ["Simple", "H"], SD: ["Simple", "F"], DH: ["Double", "H"], DD: ["Double", "F"], MX: ["Mixte", null] };
-const SOUS_PAGES = [["apercu", "Aperçu"], ["actus", "Actualités"], ["objectifs", "Objectifs"], ["classement", "Classement"], ["competitions", "Compétitions"],
+const SOUS_PAGES = [["apercu", "Aperçu"], ["weekend", "Résultats du week-end"], ["actus", "Actualités"], ["objectifs", "Objectifs"], ["classement", "Classement"], ["competitions", "Compétitions"],
   ["categories", "Stats club"], ["profil", "Profil de jeu"], ["records", "Records"], ["suivi", "Suivi"], ["paires", "Paires"]];
 const CC = { weekend: "var(--we)", soiree: "var(--so)", interclub: "var(--ic)" };
 const CL = { weekend: "Tournois week-end", soiree: "Tournois en soirée", interclub: "Interclubs" };
@@ -946,7 +950,7 @@ const GROUPES_MOIS = [
 
 function renderClub(sous, reste = []) {
   // pages de détail rattachées à une sous-page (onglet surligné)
-  const parent = { detail: reste[0] === "or-joueur" || reste[0] === "or" ? "profil" : "categories", tournoi: "competitions" }[sous];
+  const parent = { detail: reste[0] === "or-joueur" || reste[0] === "or" ? "profil" : "categories", tournoi: reste[1] === "we" ? "weekend" : "competitions" }[sous];
   if (!parent && !SOUS_PAGES.some(([k]) => k === sous)) sous = "apercu";
   const actif = parent || sous;
   $("#main").innerHTML = `<nav class="chips subnav">${SOUS_PAGES.map(([k, l]) =>
@@ -960,7 +964,8 @@ function renderClub(sous, reste = []) {
     route();
   });
   if (sous === "detail") return clubDetail($("#club"), reste[0], reste[1], reste[2]);
-  if (sous === "tournoi") return clubTournoi($("#club"), reste[0]);
+  if (sous === "tournoi") return clubTournoi($("#club"), reste[0], reste[1] === "we");
+  if (sous === "weekend") return clubWeekend($("#club"), reste[0]);
   ({ apercu: clubApercu, classement: clubClassement, competitions: clubCompetitions,
      categories: clubCategories, profil: clubProfil, records: clubRecords, suivi: clubSuivi, paires: clubPaires, actus: clubActus, objectifs: clubObjectifs })[sous]($("#club"));
 }
@@ -1190,7 +1195,45 @@ function detailOrJoueur(el, licence, tableauEnc) {
 
 /* -- page d'un tournoi : matchs des joueurs du club, une carte par joueur */
 const lienTournoi = (t, contenu) => `<a href="#club/tournoi/${DATA.club.tournois.indexOf(t)}" title="Matchs du tournoi">${contenu}</a>`;
-function clubTournoi(el, idx) {
+/* tournoi du club auquel appartient un match (nom + date) ; nom simple s'il n'y est pas (matchs internes seulement) */
+const tournoiDe = (nom, date) => DATA.club.tournois.find(t => t.nom === nom && (t.dates || [t.date]).includes(date));
+const lienTournoiDe = (nom, date) => { const t = tournoiDe(nom, date); return t ? lienTournoi(t, esc(nom)) : esc(nom); };
+const TAG_ATTENTE = ' <span class="tag attente" title="Résultats pas encore validés sur myffbad : les points peuvent changer">en attente</span>';
+const matchsTournoi = t => { const dates = new Set(t.dates || [t.date]);
+  return DATA.joueurs.flatMap(j => j.matchs.filter(m => !m.interclub && m.evenement === t.nom && dates.has(m.date))); };
+
+/* -- Résultats du week-end : une carte par tournoi (et par rencontre d'interclubs), détail au clic */
+function clubWeekend(el, choisi) {
+  const estWE = iso => [0, 6].includes(d2(iso).getDay());
+  const parWE = new Map();
+  const ajout = (iso, cle, x) => { const s = samediDe(iso); if (!parWE.has(s)) parWE.set(s, { tournois: [], ic: [] }); parWE.get(s)[cle].push(x); };
+  for (const t of DATA.club.tournois) for (const s of new Set((t.dates || [t.date]).filter(estWE).map(samediDe))) ajout(s, "tournois", t);
+  for (const e of IC?.equipes || []) for (const r of icRencontresJouees(e)) if (r.date && estWE(r.date)) ajout(r.date, "ic", { e, r });
+  const wes = [...parWE.keys()].sort();
+  if (!wes.length) { el.innerHTML = `<div class="card empty">Aucun résultat de week-end cette saison.</div>`; return; }
+  const i = wes.includes(choisi) ? wes.indexOf(choisi) : wes.length - 1, sam = wes[i];
+  const { tournois, ic } = parWE.get(sam);
+  const libelle = s => `${fDate(s)} – ${fDate(plusJours(s, 1))}`;
+  const nav = (k, txt) => wes[k] ? `<a class="chip" href="#club/weekend/${wes[k]}">${txt(libelle(wes[k]))}</a>` : "";
+  const carte = t => `<a class="card fact carte-lien" href="#club/tournoi/${DATA.club.tournois.indexOf(t)}/we">
+      <span class="k">${(t.dates || [t.date]).map(fDate).join(", ")}${t.jeunes ? ' <span class="tag">jeunes</span>' : ""}${matchsTournoi(t).some(m => m.en_attente) ? TAG_ATTENTE : ""}</span>
+      <span class="t">${esc(t.nom)}</span>
+      <span class="s num">${t.joueurs} joueur${t.joueurs > 1 ? "s" : ""} · ${t.victoires}/${t.matchs} matchs gagnés · <b>${pct(t.pct)}</b></span>
+      <span class="s num">Points de cote du club : <b class="${deltaCls(t.points)}">${signed(t.points)}</b></span><span class="voir">Voir les matchs →</span></a>`;
+  const carteIC = ({ e, r }) => { const res = resRencontre(r);
+    return `<a class="card fact carte-lien" href="#plan/${sam}/${r.id}"><span class="k">Équipe ${e.numero} · ${esc(e.division)} · ${fDate(r.date)}</span>
+      <span class="t">${esc(r.adversaire)}</span><span class="s num"><span class="res ${res === "V" ? "v" : res === "D" ? "d" : ""}" style="${res === "N" ? "background:var(--muted)" : ""}">${res}</span> <b>${r.score_club} – ${r.score_adv}</b></span>
+      <span class="voir">Voir la feuille de match →</span></a>`; };
+  el.innerHTML = `<div class="chips" style="margin-bottom:12px">${nav(i - 1, x => "← " + x)}<span class="chip on" aria-current="true">${libelle(sam)}</span>${nav(i + 1, x => x + " →")}</div>
+    ${tournois.length ? `<section style="margin-top:0"><h2>Tournois <span class="muted">· ${tournois.length}</span></h2>
+      <p class="hint">Bilan des joueurs du club, matchs internes exclus. Cliquer une carte pour les matchs de chaque joueur.</p>
+      <div class="grid g3" id="weTournois">${tournois.slice().sort((a, b) => b.joueurs - a.joueurs || b.matchs - a.matchs).map(carte).join("")}</div></section>`
+      : `<div class="card empty">Aucun tournoi ce week-end pour les joueurs suivis.</div>`}
+    ${ic.length ? `<section><h2>Interclubs <span class="muted">· ${ic.length} rencontre${ic.length > 1 ? "s" : ""}</span></h2>
+      <div class="grid g3">${ic.slice().sort((a, b) => a.e.numero - b.e.numero || a.r.date.localeCompare(b.r.date)).map(carteIC).join("")}</div></section>` : ""}`;
+}
+
+function clubTournoi(el, idx, depuisWE = false) {
   const t = DATA.club.tournois[+idx];
   if (!t) { el.innerHTML = `<div class="card empty">Tournoi introuvable.</div>`; return; }
   const dates = new Set(t.dates || [t.date]);
@@ -1206,8 +1249,9 @@ function clubTournoi(el, idx) {
         <span class="adv">${m.partenaire ? `<span class="muted">avec ${esc(m.partenaire)} · </span>` : ""}${m.adversaires.map(esc).join(" / ")}${m.intra_club ? ' <span class="tag">interne</span>' : ""}${m.forfait ? ' <span class="tag">forfait</span>' : ""}</span>
         <span class="num sc">${esc(m.score)}</span><span class="num ${deltaCls(m.points)}">${m.points == null ? "" : signed(m.points)}</span></div>`).join("")}</div>`;
   }).join("");
-  el.innerHTML = `<div class="chips subnav"><a class="chip" href="#club/competitions">← Compétitions</a></div>
-    <div class="card hero"><div class="who"><h2>${esc(t.nom)}</h2>
+  const we = [...dates].find(x => [0, 6].includes(d2(x).getDay()));
+  el.innerHTML = `<div class="chips subnav">${depuisWE && we ? `<a class="chip" href="#club/weekend/${samediDe(we)}">← Résultats du week-end</a>` : `<a class="chip" href="#club/competitions">← Compétitions</a>`}</div>
+    <div class="card hero"><div class="who"><h2>${esc(t.nom)}${parJoueur.some(x => x.ms.some(m => m.en_attente)) ? TAG_ATTENTE : ""}</h2>
       <div class="small muted" style="margin-top:6px">${[...dates].sort().map(fDate).join(", ")}</div></div>
       <div class="stat"><div class="v num">${t.joueurs}</div><div class="l">joueurs du club</div></div>
       <div class="stat"><div class="v num">${t.victoires}/${t.matchs}</div><div class="l">matchs gagnés · ${pct(t.pct)}</div></div>
@@ -1390,7 +1434,7 @@ function clubCompetitions(el) {
     { k: "ic", label: "Interclubs", val: r => r.nb_interclubs, num: true },
     { k: "total", label: "Total", val: r => r.tournois.length + r.nb_interclubs, html: r => `<b>${r.tournois.length + r.nb_interclubs}</b>`, num: true },
     { k: "dernier", label: "Dernier tournoi", val: r => r.tournois.length ? r.tournois[r.tournois.length - 1].date : null, sm: true,
-      html: r => r.tournois.length ? `${fDate(r.tournois[r.tournois.length - 1].date)} · ${esc(r.tournois[r.tournois.length - 1].nom)}` : "–" },
+      html: r => r.tournois.length ? `${fDate(r.tournois[r.tournois.length - 1].date)} · ${lienTournoiDe(r.tournois[r.tournois.length - 1].nom, r.tournois[r.tournois.length - 1].date)}` : "–" },
   ], DATA.joueurs.filter(j => j.tournois.length + j.nb_interclubs > 0),
   { defaut: { cle: "total", sens: -1 }, lien: r => "#joueur/" + r.licence });
   const drawTournois = () => {
@@ -3446,10 +3490,11 @@ function actualites() {
   const parTournoi = new Map();
   for (const m of matchsClubUniques()) {
     if (m.interclub || m.date <= depuis) continue;
-    const x = parTournoi.get(m.evenement) || { nom: m.evenement, date: m.date, joueurs: new Set(), v: 0, n: 0 };
+    const x = parTournoi.get(m.evenement) || { nom: m.evenement, date: m.date, joueurs: new Set(), v: 0, n: 0, attente: false };
+    x.attente = x.attente || !!m.en_attente;
     x.n++; x.v += m.victoire ? 1 : 0; m.joueursClub.forEach(j => x.joueurs.add(j.nom)); parTournoi.set(m.evenement, x);
   }
-  for (const t of parTournoi.values()) ajout(2, "🏸", `<b>${esc(t.nom)}</b> : ${t.joueurs.size} joueur${t.joueurs.size > 1 ? "s" : ""} du club, ${t.v} V – ${t.n - t.v} D`);
+  for (const t of parTournoi.values()) ajout(2, "🏸", `<b>${lienTournoiDe(t.nom, t.date)}</b> : ${t.joueurs.size} joueur${t.joueurs.size > 1 ? "s" : ""} du club, ${t.v} V – ${t.n - t.v} D${t.attente ? TAG_ATTENTE : ""}`);
   // exploit de la période : plus gros écart de cote renversé
   const exploit = DATA.joueurs.flatMap(j => j.matchs.filter(m => m.date > depuis && m.victoire && !m.forfait && m.ma_cote != null && m.cote_adverse != null).map(m => ({ j, m, ecart: m.cote_adverse - m.ma_cote })))
     .sort((a, b) => b.ecart - a.ecart)[0];
