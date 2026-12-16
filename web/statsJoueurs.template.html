@@ -208,11 +208,11 @@ a.carte-lien .t { text-decoration: underline; }
 .leg-btn[aria-pressed="false"] { color: var(--muted); text-decoration: line-through; }
 .leg-btn:focus-visible { outline: 2px solid var(--s); }
 .sous-titre { font-size: 13px; font-weight: 600; color: var(--ink-2); margin: 14px 0 8px; }
-.subnav .seg { display: inline-flex; margin-left: auto; border: 1px solid var(--grid); border-radius: 999px; overflow: hidden; }
-.subnav .seg button { all: unset; cursor: pointer; padding: 3px 11px; font-size: 12.5px; color: var(--ink-2); }
-.subnav .seg button + button { border-left: 1px solid var(--grid); }
-.subnav .seg button[aria-pressed="true"] { background: var(--accent-wash); color: var(--ink); font-weight: 600; }
-.subnav .seg button:focus-visible { outline: 2px solid var(--s); outline-offset: -2px; }
+.clubnav .seg { display: inline-flex; border: 1px solid var(--grid); border-radius: 999px; overflow: hidden; }
+.clubnav .seg button { all: unset; cursor: pointer; padding: 3px 11px; font-size: 12.5px; color: var(--ink-2); }
+.clubnav .seg button + button { border-left: 1px solid var(--grid); }
+.clubnav .seg button[aria-pressed="true"] { background: var(--accent-wash); color: var(--ink); font-weight: 600; }
+.clubnav .seg button:focus-visible { outline: 2px solid var(--s); outline-offset: -2px; }
 .subnav .coche { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: 13px; color: var(--ink-2); cursor: pointer; white-space: nowrap; }
 .subnav .coche input { accent-color: var(--we); width: 15px; height: 15px; }
 table.t tfoot td { border-top: 2px solid var(--axis); border-bottom: 0; font-weight: 600; }
@@ -272,6 +272,34 @@ table.t .col-on { background: var(--accent-wash); }
 #bilanComp th a { text-decoration: none; color: inherit; }
 table.t tr.sep td { border-top: 1px solid var(--axis); }
 .subnav { margin-bottom: 18px; }
+/* navigation Club : familles (segments), pages de la famille, filtre des joueurs ; une ligne sur grand écran */
+.clubnav { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 18px; }
+.clubnav .familles { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--surface-2); }
+.clubnav .familles a { text-decoration: none; padding: 5px 14px; border-radius: 8px; color: var(--ink-2); font-size: 13.5px; text-align: center; }
+.clubnav .familles a:hover { color: var(--ink); }
+.clubnav .familles a.on { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.14); }
+.clubnav .seg { margin-left: auto; }
+.defile { display: flex; gap: 6px; }
+.defile > * { flex: none; white-space: nowrap; }
+.clubnav a:focus-visible, .chip:focus-visible, nav.tabs a:focus-visible { outline: 2px solid var(--s); outline-offset: 1px; }
+/* filtre qui reste sous l'en-tête tant que les sections qu'il pilote sont à l'écran (--haut : hauteur de l'en-tête) */
+.filtre-colle { position: sticky; top: var(--haut, 52px); z-index: 6; background: var(--page); margin: 18px -8px -8px; padding: 10px 8px; border-bottom: 1px solid var(--grid); align-items: center; }
+@media (max-width: 900px) {
+  header.top { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 8px; padding: 8px 16px 6px; }
+  header.top h1 { grid-area: 1 / 1; } header.top .meta { grid-area: 2 / 1; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  header.top .dl { grid-area: 1 / 2 / 3 / 3; align-self: center; } #theme { grid-area: 1 / 3 / 3 / 4; align-self: center; }
+  nav.tabs { grid-area: 3 / 1 / 4 / 4; margin-top: 6px; }
+  nav.tabs a { flex: 1 1 auto; text-align: center; padding: 8px 4px; }
+  .clubnav { gap: 10px; }
+  .clubnav .familles { display: flex; width: 100%; } .clubnav .familles a { flex: 1; padding: 8px 4px; }
+  .clubnav .seg { margin-left: 0; width: 100%; } .clubnav .seg button { flex: 1; text-align: center; padding: 7px 4px; }
+  /* une seule ligne qui défile au doigt, jusqu'au bord de l'écran */
+  .defile, nav.subnav { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-left: -16px; margin-right: -16px; padding-left: 16px; padding-right: 16px; }
+  .defile::-webkit-scrollbar, nav.subnav::-webkit-scrollbar { display: none; }
+  nav.subnav > * { flex: none; white-space: nowrap; }
+  .clubnav .defile { width: calc(100% + 32px); }
+  .defile .chip, nav.subnav .chip { padding: 7px 13px; }
+}
 .rk { color: #fff; border-radius: 4px; padding: 0 5px; font-size: 11.5px; }
 table.t tr.click { cursor: pointer; }
 table.t tr.click:hover td { background: var(--surface-2); }
@@ -349,7 +377,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const fmt = (v, nd = 0) => v == null ? "–" : Number(v).toLocaleString("fr-FR", { maximumFractionDigits: nd, minimumFractionDigits: nd });
 const signed = (v, nd = 0) => v == null ? "–" : (v > 0 ? "+" : v < 0 ? "−" : "") + fmt(Math.abs(v), nd);
 const deltaCls = v => v == null || v === 0 ? "" : v > 0 ? "delta-up" : "delta-down";
-const pct = v => v == null ? "–" : fmt(v, 0) + " %";
+const pct = v => v == null ? "–" : fmt(v, 0) + "\u00a0%";  // espace insécable
 const d2 = iso => { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d); };
 const fDate = iso => { const d = d2(iso); return `${d.getDate()} ${MOIS_COURT[d.getMonth()]}`; };
 const fMois = ym => { const [y, m] = ym.split("-").map(Number); return `${MOIS_COURT[m - 1]} ${String(y).slice(2)}`; };
@@ -937,6 +965,9 @@ function pairedBars(el, items, series, { max = 100, valFmt = v => pct(v) } = {})
 const ONGLETS = { SH: ["Simple", "H"], SD: ["Simple", "F"], DH: ["Double", "H"], DD: ["Double", "F"], MX: ["Mixte", null] };
 const SOUS_PAGES = [["apercu", "Aperçu"], ["weekend", "Résultats du week-end"], ["actus", "Actualités"], ["bilan", "Bilans"], ["saisons", "Saisons"], ["objectifs", "Objectifs"], ["classement", "Classement"], ["competitions", "Compétitions"],
   ["categories", "Stats club"], ["profil", "Profil de jeu"], ["records", "Records"], ["suivi", "Suivi"], ["paires", "Paires"]];
+/* familles de pages (premier niveau de navigation) ; un clic ouvre la première page de la famille */
+const FAMILLES = [["Actualité", ["apercu", "weekend", "actus", "competitions"]], ["Analyse", ["bilan", "saisons", "categories", "profil", "records"]],
+  ["Effectif", ["classement", "suivi", "objectifs", "paires"]]];
 const CC = { weekend: "var(--we)", soiree: "var(--so)", interclub: "var(--ic)" };
 const CL = { weekend: "Tournois week-end", soiree: "Tournois en soirée", interclub: "Interclubs" };
 const CAT_LABEL = { "H (tous tableaux)": "Hommes (tous tableaux)", "F (tous tableaux)": "Femmes (tous tableaux)",
@@ -954,16 +985,25 @@ const GROUPES_MOIS = [
   ["club", "Club", [["Club (tous tableaux)", "var(--club)", "Club"]]],
 ];
 
+/* ligne de boutons qui défile (mobile) : amène le bouton actif à l'écran */
+function montrerActif(ligne) {
+  const x = ligne?.querySelector(".on, [aria-pressed=true]");
+  if (x && ligne.scrollWidth > ligne.clientWidth) ligne.scrollLeft = x.offsetLeft - ligne.offsetLeft - (ligne.clientWidth - x.offsetWidth) / 2;
+}
 function renderClub(sous, reste = []) {
   // pages de détail rattachées à une sous-page (onglet surligné)
   const parent = { detail: reste[0] === "or-joueur" || reste[0] === "or" ? "profil" : "categories", tournoi: reste[1] === "we" ? "weekend" : "competitions" }[sous];
   if (!parent && !SOUS_PAGES.some(([k]) => k === sous)) sous = "apercu";
   const actif = parent || sous;
-  $("#main").innerHTML = `<nav class="chips subnav">${SOUS_PAGES.map(([k, l]) =>
-    `<a class="chip ${k === actif ? "on" : ""}" href="#club/${k}" ${k === actif ? 'aria-current="page"' : ""}>${l}</a>`).join("")}
+  const famille = FAMILLES.find(([, ks]) => ks.includes(actif)), libelles = new Map(SOUS_PAGES);
+  $("#main").innerHTML = `<div class="clubnav"><nav class="familles" aria-label="Rubriques du club">${FAMILLES.map(([l, ks]) =>
+    `<a class="${ks === famille[1] ? "on" : ""}" href="#club/${ks[0]}" ${ks === famille[1] ? 'aria-current="true"' : ""}>${l}</a>`).join("")}</nav>
+    <nav class="defile" aria-label="${famille[0]}">${famille[1].map(k =>
+    `<a class="chip ${k === actif ? "on" : ""}" href="#club/${k}" ${k === actif ? 'aria-current="page"' : ""}>${libelles.get(k)}</a>`).join("")}</nav>
     ${AVEC_CATEGORIES && ["classement", "profil", "suivi", "bilan", "saisons"].includes(actif) ? `<span class="seg" role="group" aria-label="Joueurs affichés">${PUBLICS.map(([k, l, aide]) =>
-      `<button type="button" data-public="${k}" aria-pressed="${state.publicClub === k}" title="${aide}">${l}</button>`).join("")}</span>` : ""}</nav><div id="club"></div>`;
-  $("#main .seg")?.addEventListener("click", e => {
+      `<button type="button" data-public="${k}" aria-pressed="${state.publicClub === k}" title="${aide}">${l}</button>`).join("")}</span>` : ""}</div><div id="club"></div>`;
+  montrerActif($("#main .defile"));
+  $("#main .clubnav .seg")?.addEventListener("click", e => {
     const b = e.target.closest("[data-public]"); if (!b) return;
     state.publicClub = b.dataset.public;
     try { localStorage.setItem("publicClub", state.publicClub); } catch (err) {}
@@ -4086,26 +4126,32 @@ function clubSaisons(el) {
   const tuiles = [["activite1", "activite", 1, "plus actifs"], ["activite0", "activite", 0, "aussi actifs"], ["activite-1", "activite", -1, "moins actifs"],
     ["perf1", "perf", 1, "résultats en hausse"], ["perf0", "perf", 0, "résultats stables"], ["perf-1", "perf", -1, "résultats en baisse"]];
   el.innerHTML = `
-    <div class="chips" style="margin-bottom:8px"><span class="chips" id="saiCat">${CATS_SAISONS.map(([c, l]) => `<button class="chip" data-c="${c}" aria-pressed="${c === cat}" title="${l}">${c === "tous" ? "Tous les tableaux" : c}</button>`).join("")}</span>
-      <button class="chip" id="saiExcel" style="margin-left:auto">⬇ Excel du comparatif</button></div>
-    <p class="hint">Les ${DATA.joueurs.length} joueurs suivis cette saison (R6 ou mieux dans un tableau, D7 ou mieux pour les jeunes), avec leurs propres résultats des saisons précédentes, même dans un autre club. Les joueurs partis depuis ne sont pas comptés : ce n'est pas le bilan du club d'alors.</p>
+    <div style="display:flex;flex-wrap:wrap;gap:8px 24px;align-items:flex-start"><p class="hint" style="margin:0;flex:1 1 300px">Les ${DATA.joueurs.length} joueurs suivis cette saison (R6 ou mieux dans un tableau, D7 ou mieux pour les jeunes), avec leurs propres résultats des saisons précédentes, même dans un autre club. Les joueurs partis depuis ne sont pas comptés : ce n'est pas le bilan du club d'alors.</p>
+      <button class="chip" id="saiExcel">⬇ Excel du comparatif</button></div>
     <section style="margin-top:8px"><h2>À la même période</h2>
       <p class="hint">Du 1er septembre au ${jusqua(AN0)}, comparé au ${ANS_PASSES.map(jusqua).join(" et au ")} (même semaine). Activité : un double ou un mixte joué ensemble par deux joueurs du club compte pour chacun d'eux. % de victoire : il n'est compté qu'une fois, et les matchs entre joueurs du club sont exclus ; entre parenthèses, le nombre de matchs ainsi retenus.</p>
       <div class="card scroll"><table class="t" id="saiSynthese"><thead><tr><th></th>${ans.map(th).join("")}${avecPrec ? `<th class="r">par rapport à ${libAn(prec)}</th>` : ""}</tr></thead><tbody>
       ${D.synthese.map(r => !r.f ? `<tr class="inter"><td colspan="${ans.length + 2}">${r.l}</td></tr>` : `<tr><td${r.retrait ? ` class="muted" style="padding-left:22px"` : ""}>${r.l}</td>${ans.map(a => `<td class="r num ${a === AN0 ? "col-on" : ""}">${val(r, a)}</td>`).join("")}${avecPrec ? `<td class="r num">${evol(r)}</td>` : ""}</tr>`).join("")}</tbody></table></div></section>
+    <div><div class="defile filtre-colle" id="saiCat" role="group" aria-label="Tableau affiché">${CATS_SAISONS.map(([c, l]) => `<button class="chip" data-c="${c}" aria-pressed="${c === cat}" title="${l}">${c === "tous" ? "Tous les tableaux" : c}</button>`).join("")}</div>
     <section><h2>Mois par mois <span class="muted">· ${libCat}</span></h2><div class="card"><div class="legend" id="saiLeg"></div>
       <div class="small muted" style="margin:6px 0 2px">% de victoire</div><div class="chart" id="saiP"></div>
       <div class="small muted" style="margin:12px 0 2px">Matchs joués</div><div class="chart" id="saiN"></div></div>
       <div class="card scroll" style="margin-top:12px"><table class="t" id="saiMois"><thead><tr><th>% de victoire</th><th></th>${MOIS_SAISON.map((m, i) => `<th class="r ${i === moisAuj ? "col-on" : ""}">${MOIS_COURT[m]}</th>`).join("")}</tr></thead><tbody>
-      ${CATS_SAISONS.map(([c, l]) => { const ms = D.mois(c); return [...ans].reverse().map((a, i) => `<tr ${i ? "" : `style="border-top:2px solid var(--grid)"`}><td>${i ? "" : `<b>${l}</b>`}</td><td class="small" style="white-space:nowrap">${libAn(a)}</td>${ms.get(a).map((b, k) =>
+      ${CATS_SAISONS.filter(([c]) => cat === "tous" || c === cat).map(([c, l]) => { const ms = D.mois(c); return [...ans].reverse().map((a, i) => `<tr ${i ? "" : `style="border-top:2px solid var(--grid)"`}><td>${i ? "" : `<b>${l}</b>`}</td><td class="small" style="white-space:nowrap">${libAn(a)}</td>${ms.get(a).map((b, k) =>
         `<td class="r num ${b.j < PEU_DE_MATCHS ? "muted" : ""}" title="${b.v} victoire(s) sur ${b.j} match(s)${a === AN0 && k === moisAuj ? ", mois en cours" : ""}">${b.j ? pct(b.pct) : ""}</td>`).join("")}</tr>`).join(""); }).join("")}</tbody></table></div>
       <p class="hint" style="margin-top:8px">En gris : moins de ${PEU_DE_MATCHS} matchs dans le mois. ${moisAuj < 11 ? `Le mois en cours (${MOIS_LONG[MOIS_SAISON[moisAuj]]}) est incomplet.` : ""}</p></section>
     <section id="saiJ"><h2>Joueur par joueur <span class="muted">· ${libCat}</span></h2>
       <p class="hint">À la même période. ${texteVerdicts()}</p>
       <div class="chips" id="saiFiltre" style="margin-bottom:12px">${tuiles.map(([k, c, v, l]) => `<button class="chip" data-f="${k}" aria-pressed="${state.saisonFiltre === k}"><b class="num">${compte(c, v)}</b> ${l}</button>`).join("")}</div>
       <div class="card scroll" id="saiJoueurs"></div>
-      ${avecPrec && prec >= 2025 ? `<p class="hint" style="margin-top:8px">Adversaires : écart moyen entre la cote adverse et celle du joueur (positif = adversaires mieux classés que lui), et la saison dernière entre parenthèses. Un % de victoire en baisse contre des adversaires plus forts n'est pas forcément un recul. Pas de valeur avant 2025-26 : l'échelle des cotes a changé en septembre 2025.</p>` : ""}</section>`;
-  $("#saiCat").onclick = e => { const b = e.target.closest("[data-c]"); if (b) { state.saisonCat = b.dataset.c; state.saisonFiltre = ""; clubSaisons(el); } };
+      ${avecPrec && prec >= 2025 ? `<p class="hint" style="margin-top:8px">Adversaires : écart moyen entre la cote adverse et celle du joueur (positif = adversaires mieux classés que lui), et la saison dernière entre parenthèses. Un % de victoire en baisse contre des adversaires plus forts n'est pas forcément un recul. Pas de valeur avant 2025-26 : l'échelle des cotes a changé en septembre 2025.</p>` : ""}</section></div>`;
+  montrerActif($("#saiCat"));
+  $("#saiCat").onclick = e => { const b = e.target.closest("[data-c]"); if (!b) return;
+    // la section regardée reste en place, même si le tableau mensuel change de hauteur
+    const repere = $("#saiJ").getBoundingClientRect().top < window.innerHeight / 2 ? "#saiJ" : "#saiP", avant = $(repere).getBoundingClientRect().top;
+    state.saisonCat = b.dataset.c; state.saisonFiltre = ""; clubSaisons(el);
+    window.scrollBy(0, $(repere).getBoundingClientRect().top - avant);
+    $(`#saiCat [data-c="${b.dataset.c}"]`).focus({ preventScroll: true }); };
   // graphiques : la saison en cours s'arrête au mois en cours
   const ms = D.mois(cat), nj = D.moisJoues(cat), cats = MOIS_SAISON.map(m => MOIS_COURT[m]);
   const series = [...ans].reverse().map((a, i) => ({ label: libAn(a), color: COUL_AN[i], values: ms.get(a).map(b => b.j ? { pct: b.pct, victoires: b.v, joues: b.j } : null) }));
@@ -4381,9 +4427,12 @@ async function exporterPowerPoint(ps, bilans, p) {
 }
 
 /* ---------- démarrage */
+/* hauteur de l'en-tête (deux lignes sur mobile), pour ce qui se colle dessous */
+const mesurerHaut = () => document.documentElement.style.setProperty("--haut", $("header.top").offsetHeight + "px");
 try { planNettoyer(); } catch (e) { console.warn("nettoyage du plan impossible", e); }
 $("#meta").textContent = `Saison ${DATA.saison} · données du ${DATA.genere_le}`;
 if (DATA.excel_url) $("#excel").href = DATA.excel_url; else $("#excel").remove();
+mesurerHaut(); window.addEventListener("resize", mesurerHaut);
 let resizeT, lastW = window.innerWidth;
 window.addEventListener("resize", () => {
   if (window.innerWidth === lastW) return;  // mobile : la barre d'adresse qui se replie déclenche resize

@@ -82,6 +82,31 @@ class TestPage(unittest.TestCase):
                 self.aller(ancre)
                 self.verifier_sans_erreur(ancre)
 
+    def test_navigation_club(self):
+        # chaque page dans une famille et une seule
+        self.aller("#club")
+        self.assertEqual(self.js("SOUS_PAGES.map(([k]) => k).sort()"), self.js("FAMILLES.flatMap(([, ks]) => ks).sort()"))
+        try:
+            for largeur in (390, 1280):
+                self.d.execute_cdp_cmd("Emulation.setDeviceMetricsOverride", {"width": largeur, "height": 800, "deviceScaleFactor": 1, "mobile": largeur < 900})
+                for page in self.js("SOUS_PAGES.map(([k]) => k)"):
+                    with self.subTest(largeur=largeur, page=page):
+                        self.aller("#club/" + page, 0.2)
+                        self.assertEqual(self.js("document.querySelector('.clubnav [aria-current=page]').getAttribute('href')"), "#club/" + page)
+                        self.assertLessEqual(self.js("document.documentElement.scrollWidth - innerWidth"), 0, "page plus large que l'écran")
+                        # navigation compacte : le contenu commence haut
+                        self.assertLess(self.js("document.querySelector('#club').getBoundingClientRect().top"), 270 if largeur < 900 else 130)
+            # Saisons : le filtre reste visible plus bas, et changer de tableau ne déplace pas la liste des joueurs
+            self.aller("#club/saisons")
+            self.d.execute_script("document.querySelector('#saiJ').scrollIntoView()")
+            avant = self.js("[document.querySelector('#saiJ').getBoundingClientRect().top, document.querySelector('#saiCat').getBoundingClientRect().top]")
+            self.assertAlmostEqual(avant[1], self.js("document.querySelector('header.top').offsetHeight"), delta=1)
+            self.d.execute_script("document.querySelector('#saiCat [data-c=MX]').click()")
+            self.assertAlmostEqual(self.js("document.querySelector('#saiJ').getBoundingClientRect().top"), avant[0], delta=2)
+            self.verifier_sans_erreur("navigation")
+        finally:
+            self.d.execute_cdp_cmd("Emulation.clearDeviceMetricsOverride", {})
+
     def test_bilans_par_periode(self):
         self.aller("#club/bilan")
         for dec in ("saison", "civil", "mois"):
