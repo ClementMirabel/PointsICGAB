@@ -70,6 +70,7 @@ class TestPage(unittest.TestCase):
         erreurs = [e["message"] for e in self.d.get_log("browser") if e["level"] == "SEVERE"]
         self.assertFalse(erreurs, f"{ancre} : {erreurs}")
         self.assertGreater(len(self.js("document.querySelector('#main').innerText").strip()), 40, f"{ancre} : page vide")
+        self.assertNotIn("${", self.js("document.querySelector('#main').innerText"), f"{ancre} : code affiché")
 
     def test_toutes_les_pages(self):
         joueur = df.CLUB["Arthur ALPHA"][1]
@@ -126,6 +127,15 @@ class TestPage(unittest.TestCase):
         # un double joué par deux joueurs du club compte une fois, pour toutes les saisons
         self.assertTrue(self.js("""(() => { const n = a => matchsClubAn(a).length, parJoueur = DATA.joueurs.reduce((s, j) => s + (matchsAn(j.licence, AN0 - 1) || []).filter(m => !m.intra_club).length, 0);
             return matchsClubAn(AN0).length === matchsClubUniques().length && n(AN0 - 1) < parJoueur && n(AN0 - 1) <= n(AN0) && n(AN0 - 2) < n(AN0 - 1); })()"""))
+        # activité : matchs joués = somme des tableaux = somme des mois = moyenne par joueur x joueurs, pour chaque saison
+        for an, total, tableaux, mois, moyenne in self.js("""(() => { const D = donneesSaisons(), v = (l, a) => D.synthese.find(r => r.l.startsWith(l)).v(a);
+                return D.ans.map(a => [a, v('Matchs joués', a), T.reduce((s, t) => s + v('dont ' + t.toLowerCase(), a), 0),
+                  a === AN0 ? D.moisJoues('tous').get(a).reduce((x, y) => x + y, 0) : null, v('Matchs par joueur', a) * v('Joueurs', a)]); })()"""):
+            with self.subTest(saison=an):
+                self.assertEqual(total, tableaux)
+                self.assertAlmostEqual(total, moyenne, places=6)
+                if mois is not None:
+                    self.assertEqual(total, mois)
         feuilles = self.js("feuillesSaisons(donneesSaisons()).map(f => [f.nom, f.lignes.length, f.lignes.every(l => l.length === f.entetes.length || f.formatsLignes)])")
         self.assertEqual([f[0] for f in feuilles], ["Même période", "Par mois", "Joueurs"])
         self.assertTrue(all(n and ok for _, n, ok in feuilles))

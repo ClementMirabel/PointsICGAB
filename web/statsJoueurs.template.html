@@ -1107,10 +1107,10 @@ function survolSeries(els, legende, series, cats, catFmt) {
         const k = +n.dataset.s, s = series[k];
         surligner(k);
         if (n.dataset.i == null || !tip) return;
-        const i = +n.dataset.i, b = s.values[i];
+        const i = +n.dataset.i, b = (s.autres?.get(el) || s.values)[i];  // autres : valeurs propres à un des graphiques
         tip.innerHTML = `<div class="h">${esc(catFmt(cats[i]))}</div><div class="r"><span><i style="background:${s.color}"></i>${esc(s.label)}</span></div>
-          <div class="r"><span>% de victoire</span><b class="num">${pct(b.pct)}</b></div>
-          <div class="r"><span>Victoires / matchs</span><b class="num">${b.victoires} / ${b.joues}</b></div>`;
+          ${b.pct == null ? `<div class="r"><span>Matchs joués</span><b class="num">${fmt(b.joues)}</b></div>` : `<div class="r"><span>% de victoire</span><b class="num">${pct(b.pct)}</b></div>
+          <div class="r"><span>Victoires / matchs</span><b class="num">${b.victoires} / ${b.joues}</b></div>`}`;
         tip.style.display = "block";
         const box = el.getBoundingClientRect(), r = n.getBoundingClientRect();
         tip.style.left = Math.max(0, Math.min(r.left - box.left + r.width / 2 + 10, el.clientWidth - tip.offsetWidth - 4)) + "px";
@@ -4049,14 +4049,19 @@ function donneesSaisons() {
   const aDate = new Map(ans.map(a => [a, clubs.get(a).filter(m => m.date <= finComparable(a))]));
   const joueurs = DATA.joueurs.filter(j => jeuneOk(j.licence, j.nom));
   const actifs = a => joueurs.filter(j => (matchsAn(j.licence, a) || []).some(m => m.date <= finComparable(a))).length;
-  const parMatchs = a => joueurs.reduce((s, j) => s + (matchsAn(j.licence, a) || []).filter(m => m.date <= finComparable(a)).length, 0);
+  // activité : les matchs de chaque joueur, additionnés (un double entre deux joueurs du club = deux matchs joués) ;
+  // résultats : chaque match une fois (matchsClubAn), pour qu'une paire du club ne pèse pas double dans les %
+  const joues = new Map(ans.map(a => [a, joueurs.flatMap(j => (matchsAn(j.licence, a) || []).map(m => ({ ...m, j })))]));
+  const nbJoues = (a, t) => joues.get(a).filter(m => m.date <= finComparable(a) && (!t || m.tableau === t)).length;
+  const moisJoues = c => new Map(ans.map(a => { const n = Array(12).fill(0); for (const m of joues.get(a)) if (matchDansCat(c, m) && joueurDansCat(c, m.j)) n[rangMois(m.date)]++; return [a, n]; }));
   const synthese = [
-    { l: "Joueurs ayant joué", v: actifs, f: "n" }, { l: "Matchs du club", v: a => aDate.get(a).length, f: "n" },
-    { l: "Matchs par joueur", v: a => actifs(a) ? parMatchs(a) / actifs(a) : null, f: "n1" },
-    ...CATS_SAISONS.map(([c, l]) => ({ l: c === "tous" ? "% de victoire, tous tableaux" : l, b: a => vj(aDate.get(a).filter(dansCat(c))), f: "pct" }))];
+    { l: "Activité" }, { l: "Joueurs ayant joué", v: actifs, f: "n" }, { l: "Matchs joués, tous joueurs additionnés", v: a => nbJoues(a), f: "n" },
+    ...T.map(t => ({ l: `dont ${t.toLowerCase()}`, v: a => nbJoues(a, t), f: "n", retrait: true })),
+    { l: "Matchs par joueur", v: a => actifs(a) ? nbJoues(a) / actifs(a) : null, f: "n1" }, { l: "% de victoire" },
+    ...CATS_SAISONS.map(([c, l]) => ({ l: l, b: a => vj(aDate.get(a).filter(dansCat(c))), f: "pct" }))];
   const mois = c => new Map(ans.map(a => { const ms = clubs.get(a).filter(dansCat(c)); return [a, MOIS_SAISON.map((_, i) => vj(ms.filter(m => rangMois(m.date) === i)))]; }));
   const comp = joueurs.filter(j => joueurDansCat(cat, j)).map(j => comparerSaisons(j, m => matchDansCat(cat, m))).filter(c => Object.values(c.par).some(x => x.b.j));
-  return { cat, ans, synthese, mois, comp };
+  return { cat, ans, synthese, mois, moisJoues, comp };
 }
 
 function clubSaisons(el) {
@@ -4077,16 +4082,16 @@ function clubSaisons(el) {
       <button class="chip" id="saiExcel" style="margin-left:auto">⬇ Excel du comparatif</button></div>
     <p class="hint">Les ${DATA.joueurs.length} joueurs suivis cette saison (R6 ou mieux dans un tableau, D7 ou mieux pour les jeunes), avec leurs propres résultats des saisons précédentes, même dans un autre club. Les joueurs partis depuis ne sont pas comptés : ce n'est pas le bilan du club d'alors.</p>
     <section style="margin-top:8px"><h2>À la même période</h2>
-      <p class="hint">Du 1er septembre au ${jusqua(AN0)}, comparé au ${ANS_PASSES.map(jusqua).join(" et au ")} (même semaine). Entre parenthèses : nombre de matchs, chacun compté une fois, matchs internes exclus.</p>
+      <p class="hint">Du 1er septembre au ${jusqua(AN0)}, comparé au ${ANS_PASSES.map(jusqua).join(" et au ")} (même semaine). Activité : un double ou un mixte joué ensemble par deux joueurs du club compte pour chacun d'eux. % de victoire : il n'est compté qu'une fois, et les matchs entre joueurs du club sont exclus ; entre parenthèses, le nombre de matchs ainsi retenus.</p>
       <div class="card scroll"><table class="t" id="saiSynthese"><thead><tr><th></th>${ans.map(th).join("")}${avecPrec ? `<th class="r">par rapport à ${libAn(prec)}</th>` : ""}</tr></thead><tbody>
-      ${D.synthese.map(r => `<tr><td>${r.l}</td>${ans.map(a => `<td class="r num ${a === AN0 ? "col-on" : ""}">${val(r, a)}</td>`).join("")}${avecPrec ? `<td class="r num">${evol(r)}</td>` : ""}</tr>`).join("")}</tbody></table></div></section>
+      ${D.synthese.map(r => !r.f ? `<tr class="inter"><td colspan="${ans.length + 2}">${r.l}</td></tr>` : `<tr><td${r.retrait ? ` class="muted" style="padding-left:22px"` : ""}>${r.l}</td>${ans.map(a => `<td class="r num ${a === AN0 ? "col-on" : ""}">${val(r, a)}</td>`).join("")}${avecPrec ? `<td class="r num">${evol(r)}</td>` : ""}</tr>`).join("")}</tbody></table></div></section>
     <section><h2>Mois par mois <span class="muted">· ${libCat}</span></h2><div class="card"><div class="legend" id="saiLeg"></div>
       <div class="small muted" style="margin:6px 0 2px">% de victoire</div><div class="chart" id="saiP"></div>
       <div class="small muted" style="margin:12px 0 2px">Matchs joués</div><div class="chart" id="saiN"></div></div>
       <div class="card scroll" style="margin-top:12px"><table class="t" id="saiMois"><thead><tr><th>% de victoire</th><th></th>${MOIS_SAISON.map((m, i) => `<th class="r ${i === moisAuj ? "col-on" : ""}">${MOIS_COURT[m]}</th>`).join("")}</tr></thead><tbody>
       ${CATS_SAISONS.map(([c, l]) => { const ms = D.mois(c); return [...ans].reverse().map((a, i) => `<tr ${i ? "" : `style="border-top:2px solid var(--grid)"`}><td>${i ? "" : `<b>${l}</b>`}</td><td class="small" style="white-space:nowrap">${libAn(a)}</td>${ms.get(a).map((b, k) =>
         `<td class="r num ${b.j < PEU_DE_MATCHS ? "muted" : ""}" title="${b.v} victoire(s) sur ${b.j} match(s)${a === AN0 && k === moisAuj ? ", mois en cours" : ""}">${b.j ? pct(b.pct) : ""}</td>`).join("")}</tr>`).join(""); }).join("")}</tbody></table></div>
-      <p class="hint" style="margin-top:8px">En gris : moins de ${PEU_DE_MATCHS} matchs dans le mois. ${moisAuj < 11 ? "${MOIS_LONG[MOIS_SAISON[moisAuj]][0].toUpperCase() + MOIS_LONG[MOIS_SAISON[moisAuj]].slice(1)} ${AUJ.slice(0, 4)} est en cours, donc incomplet." : ""}</p></section>
+      <p class="hint" style="margin-top:8px">En gris : moins de ${PEU_DE_MATCHS} matchs dans le mois. ${moisAuj < 11 ? `Le mois en cours (${MOIS_LONG[MOIS_SAISON[moisAuj]]}) est incomplet.` : ""}</p></section>
     <section id="saiJ"><h2>Joueur par joueur <span class="muted">· ${libCat}</span></h2>
       <p class="hint">À la même période. ${texteVerdicts()}</p>
       <div class="chips" id="saiFiltre" style="margin-bottom:12px">${tuiles.map(([k, c, v, l]) => `<button class="chip" data-f="${k}" aria-pressed="${state.saisonFiltre === k}"><b class="num">${compte(c, v)}</b> ${l}</button>`).join("")}</div>
@@ -4094,11 +4099,13 @@ function clubSaisons(el) {
       ${avecPrec && prec >= 2025 ? `<p class="hint" style="margin-top:8px">Adversaires : écart moyen entre la cote adverse et celle du joueur (positif = adversaires mieux classés que lui), et la saison dernière entre parenthèses. Un % de victoire en baisse contre des adversaires plus forts n'est pas forcément un recul. Pas de valeur avant 2025-26 : l'échelle des cotes a changé en septembre 2025.</p>` : ""}</section>`;
   $("#saiCat").onclick = e => { const b = e.target.closest("[data-c]"); if (b) { state.saisonCat = b.dataset.c; state.saisonFiltre = ""; clubSaisons(el); } };
   // graphiques : la saison en cours s'arrête au mois en cours
-  const ms = D.mois(cat), cats = MOIS_SAISON.map(m => MOIS_COURT[m]);
+  const ms = D.mois(cat), nj = D.moisJoues(cat), cats = MOIS_SAISON.map(m => MOIS_COURT[m]);
   const series = [...ans].reverse().map((a, i) => ({ label: libAn(a), color: COUL_AN[i], values: ms.get(a).map(b => b.j ? { pct: b.pct, victoires: b.v, joues: b.j } : null) }));
   $("#saiLeg").innerHTML = series.map((s, k) => `<span data-s="${k}"><i class="box" style="background:${s.color}"></i>${s.label}</span>`).join("");
   multiLines($("#saiP"), cats, series, { height: 210 });
-  groupedBars($("#saiN"), cats, series, { mode: "matchs", height: 170 });
+  const barres = series.map((s, i) => ({ ...s, values: nj.get([...ans].reverse()[i]).map(n => n ? { joues: n } : null) }));
+  series.forEach((s, i) => { s.autres = new Map([[$("#saiN"), barres[i].values]]); });
+  groupedBars($("#saiN"), cats, barres, { mode: "matchs", height: 170 });
   survolSeries([$("#saiP"), $("#saiN")], $("#saiLeg"), series, cats, c => c);
   const table = () => {
     const f = tuiles.find(([k]) => k === state.saisonFiltre);
@@ -4124,11 +4131,11 @@ function feuillesSaisons(D) {
   const { ans, comp } = D, P = v => v == null ? null : Math.round(v * 10) / 1000, N = (v, d = 0) => v == null ? null : +v.toFixed(d), refs = [...ans].reverse();
   const cases = a => `${libAn(a)} (au ${finComparable(a).split("-").reverse().join("/")})`;
   return [
-    { nom: "Même période", entetes: ["", ...ans.map(cases), ...ans.map(a => `Matchs ${libAn(a)}`)],
-      lignes: D.synthese.map(r => r.b ? [r.l, ...ans.map(a => P(r.b(a).pct)), ...ans.map(a => r.b(a).j)] : [r.l, ...ans.map(a => N(r.v(a), r.f === "n1" ? 1 : 0))]),
-      formatsLignes: D.synthese.map(r => r.f), pctCols: ans.map((_, i) => i + 1) },
+    { nom: "Même période", entetes: ["", ...ans.map(cases), ...ans.map(a => `Matchs retenus ${libAn(a)}`)],
+      lignes: D.synthese.map(r => !r.f ? [r.l] : r.b ? [r.l, ...ans.map(a => P(r.b(a).pct)), ...ans.map(a => r.b(a).j)] : [r.l, ...ans.map(a => N(r.v(a), r.f === "n1" ? 1 : 0))]),
+      formatsLignes: D.synthese.map(r => r.f || "titre"), pctCols: ans.map((_, i) => i + 1) },
     { nom: "Par mois", entetes: ["Tableau", "Saison", "Mesure", ...MOIS_SAISON.map(m => MOIS_COURT[m])],
-      lignes: CATS_SAISONS.flatMap(([c, l]) => { const ms = D.mois(c); return refs.flatMap(a => [[l, libAn(a), "% de victoire", ...ms.get(a).map(b => P(b.pct))], [l, libAn(a), "Matchs", ...ms.get(a).map(b => b.j)]]); }),
+      lignes: CATS_SAISONS.flatMap(([c, l]) => { const ms = D.mois(c), nj = D.moisJoues(c); return refs.flatMap(a => [[l, libAn(a), "% de victoire", ...ms.get(a).map(b => P(b.pct))], [l, libAn(a), "Matchs joués", ...nj.get(a)]]); }),
       formatsLignes: CATS_SAISONS.flatMap(() => refs.flatMap(() => ["pct", "n"])) },
     { nom: "Joueurs", entetes: ["Joueur", "Sexe", "Catégorie", ...ans.map(a => `Matchs ${libAn(a)}`), "Activité", ...ans.map(a => `% victoire ${libAn(a)}`), "Résultats", "Écart (points de %)"],
       lignes: comp.slice().sort((x, y) => x.j.nom.localeCompare(y.j.nom, "fr")).map(c => [c.j.nom, c.j.sexe, categorieDe(c.j.licence, c.j.nom), ...ans.map(a => c.par[a]?.b.j ?? null),
