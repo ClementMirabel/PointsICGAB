@@ -201,7 +201,8 @@ class TestRegles(unittest.TestCase):
             with mock.patch.multiple(sj, APP_DIR=tmp, new_driver=mock.Mock(), login=mock.Mock(return_value=True),
                                      get_credentials=mock.Mock(return_value=("x", "x")),
                                      scrape_all=mock.Mock(return_value=self.all_stats),
-                                     completer_points_cote_ic=mock.Mock(),
+                                     completer_points_cote_ic=mock.Mock(), saisons=mock.Mock(
+                                         charger=mock.Mock(return_value=None), FICHIER="saisons.gz"),
                                      collecter_interclubs=mock.Mock(return_value=self.ic)), \
                     mock.patch.multiple(sj.roster, new_session=mock.Mock(return_value=session),
                                         build_players=mock.Mock(return_value=[]), fetch_seuils=mock.Mock(return_value=None)), \
@@ -216,6 +217,45 @@ class TestRegles(unittest.TestCase):
                 self.assertNotEqual(lire(historique_ic.FICHIER), avant)
                 self.assertEqual(lire(export_web.HEBDO_NOM), lire(export_web.RESUME_NOM))
                 self.assertNotEqual(lire(export_web.HEBDO_NOM), hebdo)
+
+    def test_saisons_passees_lues_une_seule_fois(self):
+        import saisons
+        lus = []
+
+        def lire(driver, licence, nom, voulues):
+            lus.append(licence)
+            if licence == "C":
+                raise saisons.LectureIncomplete("page coupée")
+            return {str(a): [saisons.ligne(f"{a}-10-04", "Double", True, False, False, 1500, 1600, "Tournoi fictif", ["X", "Y"], [(15, 9)])] for a in voulues}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            f = os.path.join(tmp, saisons.FICHIER)
+            joueurs = [("A", "Alice"), ("B", "Bob"), ("C", "Carl")]
+            saisons.completer(None, joueurs, f, 2026, lire=lire)
+            self.assertEqual(lus, ["A", "B", "C"])
+            with open(f, "rb") as x:
+                avant = x.read()
+            lus.clear()
+            saisons.completer(None, joueurs, f, 2026, lire=lire)
+            self.assertEqual(lus, ["C"])  # seul l'échec est réessayé
+            with open(f, "rb") as x:
+                self.assertEqual(x.read(), avant)  # rien de nouveau : fichier identique
+            # même double chez les deux partenaires : repéré comme commun ; écart de cote seulement depuis 2025
+            p = saisons.payload(saisons.charger(f), ["A", "B", "C"], 2026)
+            self.assertEqual([x["annee"] for x in p], [2025, 2024])
+            self.assertEqual(p[0]["joueurs"], {"A": "33,1,1,100,0,0", "B": "33,1,1,100,0,0"})
+            self.assertEqual(p[1]["joueurs"]["A"], "33,1,1,,0,0")
+            lus.clear()  # saison suivante : tout le monde est relu une fois, et un profil devenu privé est retiré
+            saisons.completer(None, joueurs[:1], f, 2027, licences_privees={"B"}, lire=lire)
+            self.assertEqual(lus, ["A"])
+            self.assertEqual({k: sorted(v) for k, v in saisons.charger(f)["joueurs"].items()}, {"A": ["2025", "2026"]})
+
+    def test_dates_de_l_historique(self):
+        import saisons
+        self.assertEqual(saisons.date_iso("04 janvier 2026"), "2026-01-04")
+        self.assertEqual(saisons.date_iso("04 to 05 janvier 2026"), "2026-01-05")
+        self.assertIsNone(saisons.date_iso("bientôt"))
+        self.assertEqual([saisons.saison_de(d) for d in ("2025-08-31", "2025-09-01")], [2024, 2025])
 
     def test_resume_garde_la_date_des_donnees(self):
         import json

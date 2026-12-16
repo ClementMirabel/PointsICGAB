@@ -8,10 +8,10 @@ Statistiques des joueurs du Grenoble Alpes Badminton (GAB38), suivi des interclu
 
 | Onglet | Contenu |
 |---|---|
-| **Club** | Aperçu (avec l'évolution depuis la semaine précédente), résultats du week-end (une carte par tournoi et par rencontre, détail des matchs au clic), bilans par trimestre (de saison ou civil) ou par mois avec export Excel et présentation PowerPoint pour le directeur sportif, actualités de la semaine (résultats, montées de classement, joueurs brûlés, exploits, séries), classement de forme, compétitions et tournois, stats par catégorie (chaque chiffre ouvre la liste des matchs concernés), profil de jeu, records et rivalités internes, suivi (progression depuis septembre, joueurs proches du classement supérieur, potentiel des jeunes, joueurs sans match récent), meilleures paires de double et de mixte |
+| **Club** | Aperçu (avec l'évolution depuis la semaine précédente), résultats du week-end (une carte par tournoi et par rencontre, détail des matchs au clic), bilans par trimestre (de saison ou civil) ou par mois avec export Excel et présentation PowerPoint pour le directeur sportif, comparatif avec les deux saisons précédentes à la même période (activité et % de victoire, par mois, par tableau et par joueur, export Excel), actualités de la semaine (résultats, montées de classement, joueurs brûlés, exploits, séries), classement de forme, compétitions et tournois, stats par catégorie (chaque chiffre ouvre la liste des matchs concernés), profil de jeu, records et rivalités internes, suivi (progression depuis septembre, joueurs proches du classement supérieur, potentiel des jeunes, joueurs sans match récent), meilleures paires de double et de mixte |
 | **Interclubs** | Équipes 1 à 6 : rencontres, joueurs alignés sur chaque match, bilans par match et par joueur, classement de poule, fiche de chaque adversaire (résultats de poule, composition type, effectif, confrontations avec le GAB), calendriers à ajouter à son agenda ; page **Pilotage** : enjeux de poule (projection, rencontres clés), profondeur d'effectif par équipe, charge et présence des joueurs, classés jamais alignés, bilan par poste et par adversaire |
 | **Planificateur** | Affectation des joueurs par week-end d'interclubs, composition des rencontres, contrôles réglementaires, export Excel |
-| **Joueurs** | Une fiche par joueur : attributs notés sur 20 (radar), préparation jour par jour (modèle condition – fatigue, voir plus bas), rythme et série en cours, forme par tableau, évolution de la cote et de l'indice de forme semaine après semaine, faits marquants, confrontations avec les autres joueurs du club, partenaires, matchs, interclubs ; comparateur de 2 ou 3 joueurs (radars superposés, face-à-face, résultats en paire) |
+| **Joueurs** | Une fiche par joueur : attributs notés sur 20 (radar), préparation jour par jour (modèle condition – fatigue, voir plus bas), rythme et série en cours, comparaison avec ses deux saisons précédentes, forme par tableau, évolution de la cote et de l'indice de forme semaine après semaine, faits marquants, confrontations avec les autres joueurs du club, partenaires, matchs, interclubs ; comparateur de 2 ou 3 joueurs (radars superposés, face-à-face, résultats en paire) |
 
 ### Le planificateur, en bref
 
@@ -77,6 +77,7 @@ Export complet :
 2. `statsJoueurs.py` :
    - roster du club (`roster.py`) et interclubs des équipes 1 à 6 (`icbad.py`, pages publiques) ;
    - connexion à myffbad (Selenium) et récupération des résultats de la saison, de la cote et de l'historique de classement des joueurs classés R6 ou mieux (D7 ou mieux pour les jeunes), puis résultats seuls des autres joueurs d'interclubs (points de cote) ;
+   - deux saisons précédentes des joueurs suivis, lues une seule fois par joueur (`saisons.py`) : nouveaux joueurs, et tout le monde en septembre (~30 s par joueur, ~40 min de plus ce jour-là) ;
    - calcul des stats (`stats.py`), de l'Excel (`export_excel.py`) et de la page (`export_web.py` + gabarit [`web/statsJoueurs.template.html`](web/statsJoueurs.template.html)) ;
    - valeurs des joueurs figées pour les week-ends d'interclubs terminés (`historique_ic.py`).
 3. Publication : la page sur **GitHub Pages**, les fichiers Excel dans la release `weekly-data` (remplacée seulement par un export complet réussi ; une régénération ne publie que la page).
@@ -89,6 +90,7 @@ Données conservées entre deux runs :
 | `resume.json` | publié avec la page | chiffres clés, comparés par l'export suivant (Aperçu) |
 | `statsJoueurs.json.gz` | branche `donnees` | dump de la dernière récupération myffbad (jeudi ou lundi), utilisé par les régénérations |
 | `statsJoueurs_hebdo.json` | branche `donnees` | résumé du dernier export complet : référence de l'export suivant, republié tel quel entre deux jeudis |
+| `saisons_passees.json.gz` | branche `donnees` | matchs des deux saisons précédentes des joueurs suivis (terminées, donc jamais relues) |
 | `statsJoueurs_precedent.json` | branche `donnees` | résumé auquel ce dump a été comparé : une régénération garde les mêmes écarts dans l'Aperçu |
 
 ### Tests et alertes

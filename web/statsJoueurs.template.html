@@ -657,6 +657,7 @@ function renderJoueur(j) {
       <p class="hint">Indice forme = moyenne du taux de victoire lissé et des points de cote gagnés par match, en rang parmi les joueurs du même tableau (même genre en simple et double). 50 = médiane.</p>
       <div class="grid g3">${cards}</div>
       <p class="hint" style="margin-top:8px">Fond vert / rouge : au-dessus / en dessous de la moyenne du club dans ce tableau (plus la couleur est marquée, plus l'écart est grand ; survoler pour le détail).</p></section>
+    ${sectionSaisons(j)}
     ${sectionIcTournois(j)}
     ${sectionICJoueur(j.licence, j.nom)}
     <section><h2>Évolution de la cote</h2>
@@ -701,6 +702,7 @@ function renderJoueur(j) {
   drawMatchs(j);
   drawAttributs(j);
   drawPreparation(j);
+  drawSaisons(j);
 }
 
 /* "3e sur 21 en DH" : rang de forme du joueur parmi ceux qui ont joué ce tableau (même genre sauf en mixte) */
@@ -933,7 +935,7 @@ function pairedBars(el, items, series, { max = 100, valFmt = v => pct(v) } = {})
 
 /* ---------- page club */
 const ONGLETS = { SH: ["Simple", "H"], SD: ["Simple", "F"], DH: ["Double", "H"], DD: ["Double", "F"], MX: ["Mixte", null] };
-const SOUS_PAGES = [["apercu", "Aperçu"], ["weekend", "Résultats du week-end"], ["actus", "Actualités"], ["bilan", "Bilans"], ["objectifs", "Objectifs"], ["classement", "Classement"], ["competitions", "Compétitions"],
+const SOUS_PAGES = [["apercu", "Aperçu"], ["weekend", "Résultats du week-end"], ["actus", "Actualités"], ["bilan", "Bilans"], ["saisons", "Saisons"], ["objectifs", "Objectifs"], ["classement", "Classement"], ["competitions", "Compétitions"],
   ["categories", "Stats club"], ["profil", "Profil de jeu"], ["records", "Records"], ["suivi", "Suivi"], ["paires", "Paires"]];
 const CC = { weekend: "var(--we)", soiree: "var(--so)", interclub: "var(--ic)" };
 const CL = { weekend: "Tournois week-end", soiree: "Tournois en soirée", interclub: "Interclubs" };
@@ -959,7 +961,7 @@ function renderClub(sous, reste = []) {
   const actif = parent || sous;
   $("#main").innerHTML = `<nav class="chips subnav">${SOUS_PAGES.map(([k, l]) =>
     `<a class="chip ${k === actif ? "on" : ""}" href="#club/${k}" ${k === actif ? 'aria-current="page"' : ""}>${l}</a>`).join("")}
-    ${AVEC_CATEGORIES && ["classement", "profil", "suivi", "bilan"].includes(actif) ? `<span class="seg" role="group" aria-label="Joueurs affichés">${PUBLICS.map(([k, l, aide]) =>
+    ${AVEC_CATEGORIES && ["classement", "profil", "suivi", "bilan", "saisons"].includes(actif) ? `<span class="seg" role="group" aria-label="Joueurs affichés">${PUBLICS.map(([k, l, aide]) =>
       `<button type="button" data-public="${k}" aria-pressed="${state.publicClub === k}" title="${aide}">${l}</button>`).join("")}</span>` : ""}</nav><div id="club"></div>`;
   $("#main .seg")?.addEventListener("click", e => {
     const b = e.target.closest("[data-public]"); if (!b) return;
@@ -972,7 +974,7 @@ function renderClub(sous, reste = []) {
   if (sous === "bilan") return clubBilan($("#club"), reste[0]);
   if (sous === "weekend") return clubWeekend($("#club"), reste[0]);
   ({ apercu: clubApercu, classement: clubClassement, competitions: clubCompetitions,
-     categories: clubCategories, profil: clubProfil, records: clubRecords, suivi: clubSuivi, paires: clubPaires, actus: clubActus, objectifs: clubObjectifs })[sous]($("#club"));
+     categories: clubCategories, profil: clubProfil, records: clubRecords, suivi: clubSuivi, paires: clubPaires, actus: clubActus, objectifs: clubObjectifs, saisons: clubSaisons })[sous]($("#club"));
 }
 
 /* matchs du club comptés UNE fois chacun (un double à deux joueurs du club
@@ -3931,23 +3933,240 @@ function feuillesBilan(ps, bilans, p) {
       lignes: b.equipes.filter(x => x.rs.length).map(x => [x.e.numero, x.e.division, x.rs.length, x.V, x.N, x.D, x.b.j, x.b.v, P(x.b.pct)]) }] : []),
   ];
 }
-async function exporterBilan(ps, bilans, p) {
+const exporterBilan = (ps, bilans, p) => ecrireClasseur(feuillesBilan(ps, bilans, p), `Bilan GAB38 ${DATA.saison} - ${p.label}${state.publicClub !== "tous" ? ` (${state.publicClub})` : ""}.xlsx`);
+/* classeur Excel téléchargé : feuilles {nom, entetes, lignes, formats | formatsLignes, pctCols (colonnes en % d'une ligne "pct", toutes par défaut)} */
+async function ecrireClasseur(feuilles, fichier) {
   const ExcelJS = await chargerExcelJS(), wb = new ExcelJS.Workbook();
-  for (const f of feuillesBilan(ps, bilans, p)) {
+  for (const f of feuilles) {
     const ws = wb.addWorksheet(f.nom.slice(0, 31), { views: [{ state: "frozen", ySplit: 1 }] });
     ws.addRow(f.entetes).font = { bold: true };
     f.lignes.forEach((l, i) => {
       const r = ws.addRow(l), fl = f.formatsLignes?.[i];
       if (fl === "titre") r.font = { bold: true, color: { argb: "FF2A78D6" } };
-      l.forEach((v, c) => { if (typeof v === "number" && (fl === "pct" || f.formats?.[c] === "pct")) r.getCell(c + 1).numFmt = "0.0%"; });
+      l.forEach((v, c) => { if (typeof v === "number" && ((fl === "pct" && (!f.pctCols || f.pctCols.includes(c))) || f.formats?.[c] === "pct")) r.getCell(c + 1).numFmt = "0.0%"; });
     });
     f.entetes.forEach((h, c) => { ws.getColumn(c + 1).width = Math.min(48, Math.max(h.length, ...f.lignes.map(l => String(l[c] ?? "").length)) + 2); });
   }
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
-  a.download = `Bilan GAB38 ${DATA.saison} - ${p.label}${state.publicClub !== "tous" ? ` (${state.publicClub})` : ""}.xlsx`;
+  a.download = fichier;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+/* ---------- Club > Saisons : les joueurs suivis comparés à leurs deux saisons précédentes (DATA.saisons, voir saisons.py),
+   à la même période : du 1er septembre à la même semaine de chaque année */
+const AN0 = +DATA.saison.slice(0, 4), ANS_PASSES = (DATA.saisons || []).map(s => s.annee);
+const COUL_AN = ["var(--we)", "var(--ic)", "var(--club)"];  // saison en cours, précédente, d'avant
+const libAn = a => `${a}-${String(a + 1).slice(2)}`;
+const MOIS_SAISON = [8, 9, 10, 11, 0, 1, 2, 3, 4, 5, 6, 7];
+const rangMois = iso => (+iso.slice(5, 7) + 3) % 12;  // 0 = septembre
+/* seuils des verdicts (expliqués sur la page) */
+const ECART_ACTIF = 25, ECART_ACTIF_MIN = 3, ECART_PERF = 10, MIN_PERF = 10;
+let _finCmp = null;
+/* dernier jour comparé : dimanche de la dernière semaine jouée ; les saisons passées sont décalées de 52 semaines
+   par an, pour comparer des week-ends entiers */
+function finComparable(an = AN0) {
+  if (!_finCmp) {
+    const dernier = DATA.joueurs.flatMap(j => j.matchs.map(m => m.date)).reduce((a, b) => a > b ? a : b, "") || AUJ;
+    const dim = plusJours(dernier, (7 - d2(dernier).getDay()) % 7);
+    _finCmp = dim <= AUJ ? dim : dernier;
+  }
+  return an === AN0 ? _finCmp : plusJours(_finCmp, -364 * (AN0 - an));
+}
+const _msAn = new Map();
+/* matchs d'un joueur une saison donnée (null : saison pas encore lue) */
+function matchsAn(licence, an) {
+  const cle = an + "/" + licence;
+  if (_msAn.has(cle)) return _msAn.get(cle);
+  let ms = null;
+  if (an === AN0) ms = (byLicence.get(licence)?.matchs || []).map(m => ({ date: m.date, tableau: m.tableau, victoire: m.victoire, interclub: m.interclub,
+    intra_club: m.intra_club, ecart: m.cote_adverse && m.ma_cote ? m.cote_adverse - m.ma_cote : null, evt: m.evenement }));
+  else {
+    const s = (DATA.saisons || []).find(x => x.annee === an), brut = s?.joueurs[licence];
+    if (brut != null) ms = brut ? brut.split(";").map(l => { const [j, t, f, e, ev, c] = l.split(",");
+      return { date: plusJours(`${an}-09-01`, +j), tableau: T[+t], victoire: !!(f & 1), interclub: !!(f & 2), intra_club: !!(f & 4), ecart: e === "" ? null : +e, evt: s.evenements[+ev], commun: c }; }) : [];
+  }
+  _msAn.set(cle, ms);
+  return ms;
+}
+/* matchs du club d'une saison, comptés une fois chacun et sans les matchs internes, pour les joueurs affichés
+   (Tous / Jeunes / Adultes) : mêmes règles que les Bilans */
+function matchsClubAn(an) {
+  const lics = new Set(DATA.joueurs.filter(j => jeuneOk(j.licence, j.nom)).map(j => j.licence));
+  let ms;
+  if (an === AN0) ms = matchsClubUniques().map(m => ({ date: m.date, tableau: m.tableau, victoire: m.victoire, joueursClub: m.joueursClub.filter(j => lics.has(j.licence)) })).filter(m => m.joueursClub.length);
+  else {
+    const communs = new Map(); ms = [];
+    for (const j of DATA.joueurs) if (lics.has(j.licence)) for (const m of matchsAn(j.licence, an) || []) {
+      if (m.intra_club) continue;
+      if (m.commun && communs.has(m.commun)) { communs.get(m.commun).joueursClub.push(j); continue; }
+      const x = { date: m.date, tableau: m.tableau, victoire: m.victoire, joueursClub: [j] };
+      if (m.commun) communs.set(m.commun, x);
+      ms.push(x);
+    }
+  }
+  return ms.map(m => ({ ...m, cats: categoriesMatch(m.tableau, new Set(m.joueursClub.map(j => j.sexe))) }));
+}
+const CATS_SAISONS = [["tous", "Tous les tableaux"], ["SH", "Simple hommes"], ["SD", "Simple dames"], ["DH", "Double hommes"], ["DD", "Double dames"], ["MX", "Mixte"]];
+const dansCat = cat => m => cat === "tous" || m.cats.includes(cat);
+const joueurDansCat = (cat, j) => cat === "tous" || cat === "MX" || (cat[1] === "D") === (j.sexe === "F");
+const matchDansCat = (cat, m) => cat === "tous" || m.tableau[0] === cat[0];
+/* compétitions d'une liste de matchs : tournois différents + journées d'interclubs */
+const nbCompetitions = ms => new Set(ms.map(m => m.interclub ? "IC" + m.date : m.evt)).size;
+const moyenneEcart = ms => { const x = ms.filter(m => m.ecart != null); return x.length >= 5 ? x.reduce((a, m) => a + m.ecart, 0) / x.length : null; };
+/* un joueur face à ses saisons précédentes, à la même période : {par: {an: {b, comp, ecart}}, activite, perf} */
+function comparerSaisons(j, filtre = () => true) {
+  const par = {};
+  for (const an of [AN0, ...ANS_PASSES]) {
+    const toute = matchsAn(j.licence, an); if (!toute) continue;
+    const ms = toute.filter(m => filtre(m) && m.date <= finComparable(an));
+    par[an] = { ms, b: vj(ms), comp: nbCompetitions(ms), ecart: moyenneEcart(ms), total: toute.filter(filtre).length, licencie: toute.length > 0 };
+  }
+  // référence d'activité : moyenne des saisons passées où le joueur a joué (tous tableaux) ; de résultats : ces matchs cumulés
+  const refs = ANS_PASSES.map(a => par[a]).filter(x => x?.licencie), now = par[AN0].b;
+  const refN = refs.length ? refs.reduce((a, x) => a + x.b.j, 0) / refs.length : null, refB = vj(refs.flatMap(x => x.ms));
+  let activite = null, perf = null;
+  if (refN != null && (refN >= ECART_ACTIF_MIN || now.j >= ECART_ACTIF_MIN)) {
+    const e = now.j - refN, p = refN ? e / refN * 100 : Infinity;
+    activite = Math.abs(e) < ECART_ACTIF_MIN || Math.abs(p) < ECART_ACTIF ? 0 : Math.sign(e);
+  }
+  if (now.j >= MIN_PERF && refB.j >= MIN_PERF) { const e = now.pct - refB.pct; perf = Math.abs(e) < ECART_PERF ? 0 : Math.sign(e); }
+  return { j, par, refN, refB, activite, perf, dPct: now.pct != null && refB.pct != null ? now.pct - refB.pct : null };
+}
+const TAG_ACTIF = { 1: ["ok", "plus actif"], 0: ["neutre", "aussi actif"], "-1": ["ko", "moins actif"] };
+const TAG_PERF = { 1: ["ok", "en hausse"], 0: ["neutre", "stable"], "-1": ["ko", "en baisse"] };
+const tagActif = c => c.activite == null ? `<span class="muted small">${c.refN == null ? "pas de saison passée" : "peu de matchs"}</span>` : pastilleEtat(TAG_ACTIF[c.activite]);
+const tagPerf = c => c.perf == null ? `<span class="muted small">${c.refN == null ? "–" : "peu de matchs"}</span>` : pastilleEtat(TAG_PERF[c.perf]);
+const cellPct = b => b?.j ? `${pct(b.pct)} <span class="muted small">(${b.j})</span>` : `<span class="muted">–</span>`;
+Object.assign(state, { saisonCat: "tous", saisonFiltre: "" });
+const ANS_ORDRE = () => [...ANS_PASSES].reverse().concat(AN0);  // de la plus ancienne à la saison en cours
+const texteVerdicts = () => `Activité : nombre de matchs comparé à la moyenne des saisons précédentes (au moins ${ECART_ACTIF} % et ${ECART_ACTIF_MIN} matchs d'écart pour « plus » ou « moins actif »). Résultats : % de victoire comparé à celui des saisons précédentes cumulées (au moins ${ECART_PERF} points d'écart, et ${MIN_PERF} matchs de chaque côté).`;
+
+/* chiffres de la page, partagés avec l'export Excel */
+function donneesSaisons() {
+  const cat = state.saisonCat, ans = ANS_ORDRE(), clubs = new Map(ans.map(a => [a, matchsClubAn(a)]));
+  const aDate = new Map(ans.map(a => [a, clubs.get(a).filter(m => m.date <= finComparable(a))]));
+  const joueurs = DATA.joueurs.filter(j => jeuneOk(j.licence, j.nom));
+  const actifs = a => joueurs.filter(j => (matchsAn(j.licence, a) || []).some(m => m.date <= finComparable(a))).length;
+  const parMatchs = a => joueurs.reduce((s, j) => s + (matchsAn(j.licence, a) || []).filter(m => m.date <= finComparable(a)).length, 0);
+  const synthese = [
+    { l: "Joueurs ayant joué", v: actifs, f: "n" }, { l: "Matchs du club", v: a => aDate.get(a).length, f: "n" },
+    { l: "Matchs par joueur", v: a => actifs(a) ? parMatchs(a) / actifs(a) : null, f: "n1" },
+    ...CATS_SAISONS.map(([c, l]) => ({ l: c === "tous" ? "% de victoire, tous tableaux" : l, b: a => vj(aDate.get(a).filter(dansCat(c))), f: "pct" }))];
+  const mois = c => new Map(ans.map(a => { const ms = clubs.get(a).filter(dansCat(c)); return [a, MOIS_SAISON.map((_, i) => vj(ms.filter(m => rangMois(m.date) === i)))]; }));
+  const comp = joueurs.filter(j => joueurDansCat(cat, j)).map(j => comparerSaisons(j, m => matchDansCat(cat, m))).filter(c => Object.values(c.par).some(x => x.b.j));
+  return { cat, ans, synthese, mois, comp };
+}
+
+function clubSaisons(el) {
+  if (!ANS_PASSES.length) { el.innerHTML = `<div class="card empty">Les saisons précédentes seront lues au prochain export complet (jeudi).</div>`; return; }
+  const D = donneesSaisons(), { cat, ans, comp } = D, prec = AN0 - 1, avecPrec = ans.includes(prec), moisAuj = rangMois(AUJ);
+  const libCat = CATS_SAISONS.find(([c]) => c === cat)[1], jusqua = a => `${fDate(finComparable(a))} ${finComparable(a).slice(0, 4)}`;
+  const val = (r, a) => r.b ? cellPct(r.b(a)) : fmt(r.v(a), r.f === "n1" ? 1 : 0);
+  const evol = r => { if (!avecPrec) return ""; const x = r.b ? r.b(AN0).pct : r.v(AN0), y = r.b ? r.b(prec).pct : r.v(prec);
+    if (x == null || y == null) return "–";
+    const nd = r.f === "n" ? 0 : 1, e = +(x - y).toFixed(nd) || 0;
+    return `<span class="${deltaCls(e)}">${e ? signed(e, nd) : "="}${r.b && e ? " pts" : ""}</span>`; };
+  const th = a => `<th class="r ${a === AN0 ? "col-on" : ""}">${libAn(a)}</th>`;
+  const compte = (k, v) => comp.filter(c => c[k] === v).length;
+  const tuiles = [["activite1", "activite", 1, "plus actifs"], ["activite0", "activite", 0, "aussi actifs"], ["activite-1", "activite", -1, "moins actifs"],
+    ["perf1", "perf", 1, "résultats en hausse"], ["perf0", "perf", 0, "résultats stables"], ["perf-1", "perf", -1, "résultats en baisse"]];
+  el.innerHTML = `
+    <div class="chips" style="margin-bottom:8px"><span class="chips" id="saiCat">${CATS_SAISONS.map(([c, l]) => `<button class="chip" data-c="${c}" aria-pressed="${c === cat}" title="${l}">${c === "tous" ? "Tous les tableaux" : c}</button>`).join("")}</span>
+      <button class="chip" id="saiExcel" style="margin-left:auto">⬇ Excel du comparatif</button></div>
+    <p class="hint">Les ${DATA.joueurs.length} joueurs suivis cette saison (R6 ou mieux dans un tableau, D7 ou mieux pour les jeunes), avec leurs propres résultats des saisons précédentes, même dans un autre club. Les joueurs partis depuis ne sont pas comptés : ce n'est pas le bilan du club d'alors.</p>
+    <section style="margin-top:8px"><h2>À la même période</h2>
+      <p class="hint">Du 1er septembre au ${jusqua(AN0)}, comparé au ${ANS_PASSES.map(jusqua).join(" et au ")} (même semaine). Entre parenthèses : nombre de matchs, chacun compté une fois, matchs internes exclus.</p>
+      <div class="card scroll"><table class="t" id="saiSynthese"><thead><tr><th></th>${ans.map(th).join("")}${avecPrec ? `<th class="r">par rapport à ${libAn(prec)}</th>` : ""}</tr></thead><tbody>
+      ${D.synthese.map(r => `<tr><td>${r.l}</td>${ans.map(a => `<td class="r num ${a === AN0 ? "col-on" : ""}">${val(r, a)}</td>`).join("")}${avecPrec ? `<td class="r num">${evol(r)}</td>` : ""}</tr>`).join("")}</tbody></table></div></section>
+    <section><h2>Mois par mois <span class="muted">· ${libCat}</span></h2><div class="card"><div class="legend" id="saiLeg"></div>
+      <div class="small muted" style="margin:6px 0 2px">% de victoire</div><div class="chart" id="saiP"></div>
+      <div class="small muted" style="margin:12px 0 2px">Matchs joués</div><div class="chart" id="saiN"></div></div>
+      <div class="card scroll" style="margin-top:12px"><table class="t" id="saiMois"><thead><tr><th>% de victoire</th><th></th>${MOIS_SAISON.map((m, i) => `<th class="r ${i === moisAuj ? "col-on" : ""}">${MOIS_COURT[m]}</th>`).join("")}</tr></thead><tbody>
+      ${CATS_SAISONS.map(([c, l]) => { const ms = D.mois(c); return [...ans].reverse().map((a, i) => `<tr ${i ? "" : `style="border-top:2px solid var(--grid)"`}><td>${i ? "" : `<b>${l}</b>`}</td><td class="small" style="white-space:nowrap">${libAn(a)}</td>${ms.get(a).map((b, k) =>
+        `<td class="r num ${b.j < PEU_DE_MATCHS ? "muted" : ""}" title="${b.v} victoire(s) sur ${b.j} match(s)${a === AN0 && k === moisAuj ? ", mois en cours" : ""}">${b.j ? pct(b.pct) : ""}</td>`).join("")}</tr>`).join(""); }).join("")}</tbody></table></div>
+      <p class="hint" style="margin-top:8px">En gris : moins de ${PEU_DE_MATCHS} matchs dans le mois. ${moisAuj < 11 ? "${MOIS_LONG[MOIS_SAISON[moisAuj]][0].toUpperCase() + MOIS_LONG[MOIS_SAISON[moisAuj]].slice(1)} ${AUJ.slice(0, 4)} est en cours, donc incomplet." : ""}</p></section>
+    <section id="saiJ"><h2>Joueur par joueur <span class="muted">· ${libCat}</span></h2>
+      <p class="hint">À la même période. ${texteVerdicts()}</p>
+      <div class="chips" id="saiFiltre" style="margin-bottom:12px">${tuiles.map(([k, c, v, l]) => `<button class="chip" data-f="${k}" aria-pressed="${state.saisonFiltre === k}"><b class="num">${compte(c, v)}</b> ${l}</button>`).join("")}</div>
+      <div class="card scroll" id="saiJoueurs"></div>
+      ${avecPrec && prec >= 2025 ? `<p class="hint" style="margin-top:8px">Adversaires : écart moyen entre la cote adverse et celle du joueur (positif = adversaires mieux classés que lui), et la saison dernière entre parenthèses. Un % de victoire en baisse contre des adversaires plus forts n'est pas forcément un recul. Pas de valeur avant 2025-26 : l'échelle des cotes a changé en septembre 2025.</p>` : ""}</section>`;
+  $("#saiCat").onclick = e => { const b = e.target.closest("[data-c]"); if (b) { state.saisonCat = b.dataset.c; state.saisonFiltre = ""; clubSaisons(el); } };
+  // graphiques : la saison en cours s'arrête au mois en cours
+  const ms = D.mois(cat), cats = MOIS_SAISON.map(m => MOIS_COURT[m]);
+  const series = [...ans].reverse().map((a, i) => ({ label: libAn(a), color: COUL_AN[i], values: ms.get(a).map(b => b.j ? { pct: b.pct, victoires: b.v, joues: b.j } : null) }));
+  $("#saiLeg").innerHTML = series.map((s, k) => `<span data-s="${k}"><i class="box" style="background:${s.color}"></i>${s.label}</span>`).join("");
+  multiLines($("#saiP"), cats, series, { height: 210 });
+  groupedBars($("#saiN"), cats, series, { mode: "matchs", height: 170 });
+  survolSeries([$("#saiP"), $("#saiN")], $("#saiLeg"), series, cats, c => c);
+  const table = () => {
+    const f = tuiles.find(([k]) => k === state.saisonFiltre);
+    sortableTable($("#saiJoueurs"), "saiJ", [
+      { k: "nom", label: "Joueur", val: c => c.j.nom, html: c => esc(c.j.nom) + badgeJeune(c.j.licence, c.j.nom) },
+      ...ans.map(a => ({ k: "n" + a, label: a === AN0 ? `Matchs ${libAn(a)}` : libAn(a), val: c => c.par[a]?.b.j ?? null, num: true, sm: a < prec })),
+      { k: "act", label: "Activité", val: c => c.activite == null ? null : c.refN ? c.par[AN0].b.j / c.refN : 99, html: tagActif, title: "Matchs joués, comparés à la moyenne des saisons précédentes à la même période" },
+      ...ans.map(a => ({ k: "p" + a, label: a === AN0 ? `% vict. ${libAn(a)}` : libAn(a), val: c => c.par[a]?.b.pct ?? null, html: c => pct(c.par[a]?.b.pct), num: true, sm: a < prec })),
+      { k: "perf", label: "Résultats", val: c => c.perf == null ? null : c.dPct, html: c => tagPerf(c) + (c.perf == null ? "" : ` <span class="small num ${deltaCls(Math.round(c.dPct))}">${signed(c.dPct)}</span>`), title: "Écart de % de victoire avec les saisons précédentes cumulées, en points" },
+      ...(avecPrec && prec >= 2025 ? [{ k: "adv", label: "Adversaires", sm: true, num: true, val: c => c.par[AN0].ecart, html: c => `${signed(c.par[AN0].ecart)} <span class="muted small">(${signed(c.par[prec]?.ecart)})</span>`, title: "Écart de cote moyen des adversaires, et la saison dernière" }] : []),
+    ], f ? comp.filter(c => c[f[1]] === f[2]) : comp, { defaut: { cle: "n" + AN0, sens: -1 }, rang: true, lien: c => "#joueur/" + c.j.licence });
+  };
+  table();
+  $("#saiFiltre").onclick = e => { const b = e.target.closest("[data-f]"); if (!b) return;
+    state.saisonFiltre = state.saisonFiltre === b.dataset.f ? "" : b.dataset.f;
+    $("#saiFiltre").querySelectorAll("[data-f]").forEach(x => x.setAttribute("aria-pressed", x.dataset.f === state.saisonFiltre)); table(); };
+  $("#saiExcel").onclick = async ev => { const bt = ev.currentTarget, txt = bt.textContent; bt.disabled = true; bt.textContent = "Préparation…";
+    try { await ecrireClasseur(feuillesSaisons(D), `Comparatif saisons GAB38 ${DATA.saison}${cat !== "tous" ? ` - ${cat}` : ""}${state.publicClub !== "tous" ? ` (${state.publicClub})` : ""}.xlsx`); }
+    catch (e) { console.warn(e); alert("Export impossible : " + e.message); }
+    bt.disabled = false; bt.textContent = txt; };
+}
+function feuillesSaisons(D) {
+  const { ans, comp } = D, P = v => v == null ? null : Math.round(v * 10) / 1000, N = (v, d = 0) => v == null ? null : +v.toFixed(d), refs = [...ans].reverse();
+  const cases = a => `${libAn(a)} (au ${finComparable(a).split("-").reverse().join("/")})`;
+  return [
+    { nom: "Même période", entetes: ["", ...ans.map(cases), ...ans.map(a => `Matchs ${libAn(a)}`)],
+      lignes: D.synthese.map(r => r.b ? [r.l, ...ans.map(a => P(r.b(a).pct)), ...ans.map(a => r.b(a).j)] : [r.l, ...ans.map(a => N(r.v(a), r.f === "n1" ? 1 : 0))]),
+      formatsLignes: D.synthese.map(r => r.f), pctCols: ans.map((_, i) => i + 1) },
+    { nom: "Par mois", entetes: ["Tableau", "Saison", "Mesure", ...MOIS_SAISON.map(m => MOIS_COURT[m])],
+      lignes: CATS_SAISONS.flatMap(([c, l]) => { const ms = D.mois(c); return refs.flatMap(a => [[l, libAn(a), "% de victoire", ...ms.get(a).map(b => P(b.pct))], [l, libAn(a), "Matchs", ...ms.get(a).map(b => b.j)]]); }),
+      formatsLignes: CATS_SAISONS.flatMap(() => refs.flatMap(() => ["pct", "n"])) },
+    { nom: "Joueurs", entetes: ["Joueur", "Sexe", "Catégorie", ...ans.map(a => `Matchs ${libAn(a)}`), "Activité", ...ans.map(a => `% victoire ${libAn(a)}`), "Résultats", "Écart (points de %)"],
+      lignes: comp.slice().sort((x, y) => x.j.nom.localeCompare(y.j.nom, "fr")).map(c => [c.j.nom, c.j.sexe, categorieDe(c.j.licence, c.j.nom), ...ans.map(a => c.par[a]?.b.j ?? null),
+        c.activite == null ? "" : TAG_ACTIF[c.activite][1], ...ans.map(a => P(c.par[a]?.b.pct)), c.perf == null ? "" : TAG_PERF[c.perf][1], c.perf == null ? null : N(c.dPct)]),
+      formats: Object.fromEntries(ans.map((_, i) => [4 + ans.length + i, "pct"])) },
+  ];
+}
+
+/* fiche joueur : sa saison face aux précédentes */
+function sectionSaisons(j) {
+  if (!ANS_PASSES.length) return "";
+  const c = comparerSaisons(j), ans = ANS_ORDRE().filter(a => c.par[a]);
+  if (!ans.some(a => a !== AN0 && c.par[a].total)) return "";
+  const prec = AN0 - 1, ligne = (l, f, cls = "") => `<tr class="${cls}"><td>${l}</td>${ans.map(a => `<td class="r num ${a === AN0 ? "col-on" : ""}">${f(a)}</td>`).join("")}</tr>`;
+  const parMois = a => MOIS_SAISON.map((_, i) => vj(matchsAn(j.licence, a).filter(m => rangMois(m.date) === i)));
+  return `<section><h2>Par rapport aux saisons précédentes</h2>
+    <p class="hint">Du 1er septembre à la même semaine de chaque saison (${fDate(finComparable())} cette année). ${texteVerdicts()}</p>
+    <div class="card"><div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:12px"><span>Activité : ${tagActif(c)}</span><span>Résultats : ${tagPerf(c)}${c.perf == null ? "" : ` <span class="small num ${deltaCls(Math.round(c.dPct))}">${signed(c.dPct)} points</span>`}</span></div>
+      <div class="grid g2"><div class="scroll"><table class="t" id="jSaisons"><thead><tr><th></th>${ans.map(a => `<th class="r ${a === AN0 ? "col-on" : ""}">${libAn(a)}</th>`).join("")}</tr></thead><tbody>
+        ${ligne("Matchs joués", a => fmt(c.par[a].b.j))}${ligne("Compétitions", a => fmt(c.par[a].comp))}
+        ${ligne("% de victoire", a => cellPct(c.par[a].b))}${T.filter(t => ans.some(a => c.par[a].ms.some(m => m.tableau === t))).map(t => ligne(`<span class="tagsw"><i style="background:${TC[t]}"></i>${t}</span>`, a => cellPct(vj(c.par[a].ms.filter(m => m.tableau === t))))).join("")}
+        ${ans.includes(prec) && prec >= 2025 ? ligne(`<span title="Cote adverse moins celle du joueur, en moyenne ; non comparable avant 2025-26 (échelle des cotes changée)">Écart de cote des adversaires</span>`, a => a >= 2025 ? signed(c.par[a].ecart) : `<span class="muted">–</span>`) : ""}
+        ${ligne("Matchs sur la saison entière", a => a === AN0 ? `<span class="muted">en cours</span>` : fmt(c.par[a].total))}</tbody></table></div>
+        <div><div class="small muted" style="margin-bottom:4px">Matchs joués depuis septembre</div><div class="chart" id="jSaisonsCumul"></div></div></div>
+      <div class="scroll" style="margin-top:14px"><table class="t"><thead><tr><th>% de victoire par mois</th>${MOIS_SAISON.map(m => `<th class="r">${MOIS_COURT[m]}</th>`).join("")}</tr></thead><tbody>
+        ${[...ans].reverse().map(a => `<tr><td style="white-space:nowrap">${libAn(a)}</td>${parMois(a).map(b => `<td class="r num ${b.j < PEU_DE_MATCHS ? "muted" : ""}" title="${b.v} victoire(s) sur ${b.j} match(s)">${b.j ? pct(b.pct) : ""}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+    </div></section>`;
+}
+function drawSaisons(j) {
+  const el = $("#jSaisonsCumul"); if (!el) return;
+  // matchs cumulés, saisons passées ramenées sur le calendrier de celle-ci (52 semaines par an)
+  const series = [AN0, ...ANS_PASSES].map((a, i) => {
+    const ms = (matchsAn(j.licence, a) || []).filter(m => m.date <= finComparable(a)), jours = new Map();
+    for (const m of ms) { const d = plusJours(m.date, 364 * (AN0 - a)); jours.set(d, (jours.get(d) || 0) + 1); }
+    let n = 0;
+    return { key: a, label: libAn(a), color: COUL_AN[i], points: ms.length ? [[`${AN0}-09-01`, 0], ...[...jours].sort(([x], [y]) => x < y ? -1 : 1).filter(([d]) => d >= `${AN0}-09-01`).map(([d, k]) => [d, (n += k)])] : [] };
+  });
+  lineChart(el, series, { height: 220 });
 }
 
 /* ---------- Bilans > PowerPoint : présentation de la période pour un directeur sportif

@@ -419,14 +419,16 @@ def parse_match_row(tr, mon_nom=None):
     }
 
 
-def parse_results(soup, mon_nom=None):
+def parse_results(soup, mon_nom=None, historique=False):
     """Section "Résultats" (data-testid='player-results') pour le tableau
     actuellement affiché (Simple/Double/Mixte) -> liste d'événements, chacun
     avec ses matchs imbriqués. Un "événement" est soit une rencontre
     d'Interclubs (evenement commence par "Interclubs"), soit un tournoi
     individuel. `mon_nom` (nom du joueur dont on scrape la page, ex:
     player["Nom"] du roster) permet d'identifier "moi" de façon fiable dans
-    chaque match - voir parse_match_row."""
+    chaque match - voir parse_match_row. `historique` : page
+    classement-historique, dont les lignes d'événement n'ont que 4 cellules
+    (pas de colonne des points)."""
     section = soup.find(attrs={"data-testid": "player-results"})
     if section is None:
         return []
@@ -441,7 +443,7 @@ def parse_results(soup, mon_nom=None):
     pending_event = None
     for row in tbody.find_all("tr", recursive=False):
         cells = row.find_all("td", recursive=False)
-        if len(cells) >= 5:
+        if len(cells) >= (4 if historique else 5):
             # ligne d'événement (date / évènement / tableau / points / action)
             evenement = cells[1].get_text(strip=True)
             pending_event = {
@@ -449,7 +451,7 @@ def parse_results(soup, mon_nom=None):
                 "evenement": evenement,
                 "est_interclub": evenement.startswith("Interclubs"),
                 "tableau_ou_rencontre": cells[2].get_text(strip=True),
-                "points": cells[3].get_text(strip=True),
+                "points": "" if historique else cells[3].get_text(strip=True),
                 # triangle orange "Résultat en attente, intégré le 13/12/2026" :
                 # compté comme les autres, mais ses points peuvent encore changer
                 "en_attente": any("en attente" in x["title"].lower() for x in cells[3].find_all(title=True)),

@@ -19,6 +19,29 @@ except ImportError:  # pragma: no cover
     webdriver = None
 
 
+# page « classement historique » fictive : mêmes attributs et même comportement que myffbad
+PAGE_HISTORIQUE = """<!doctype html><meta charset="utf-8"><body><div data-testid="player-results">
+<div data-testid="seasons-buttons"><button data-testid="button" data-variant="danger">Depuis 2023</button><button data-testid="button" data-variant="secondary">2024-2025</button><button data-testid="button" data-variant="default">2025-2026</button></div>
+<div id="tab"></div><table data-testid="table"><tbody></tbody></table><div id="plus"></div></div><script>
+let tableau = "Simple", depuis = false, n = 2;
+const DATES = ["06 juin 2026", "07 to 08 mars 2026", "10 janvier 2026", "15 novembre 2025", "04 octobre 2025", "14 juin 2025", "01 février 2025", "07 décembre 2024", "05 octobre 2024", "20 mai 2024"];
+const match = `<tr><td></td><td>Poule A</td><td><div data-testid="row-details-club"><div><a>GAB38</a></div><div><a>EXT38</a></div></div></td>
+ <td><div data-testid="row-details-points"><div><span>10</span></div><div><span>-8</span></div></div></td><td></td>
+ <td><div data-testid="row-details-rate"><div><span>1400</span></div><div><span>1600</span></div></div></td>
+ <td><div data-testid="row-details-name"><div><span>Alice TESTEUR</span></div><div><a href="/joueur/00000002">Bob EXEMPLE</a></div></div></td>
+ <td><table data-testid="row-details-score"><tbody><tr><td>15</td><td>15</td></tr><tr><td>10</td><td>12</td></tr></tbody></table></td></tr>`;
+function rendre() {
+  const ds = depuis ? DATES : DATES.slice(0, 5);
+  document.querySelector("tbody").innerHTML = ds.slice(0, n).map(d => `<tr><td>${d}</td><td>Tournoi fictif</td><td>D7</td><td>Voir les matchs</td></tr>
+    <tr><td colspan="4"><div data-testid="row-details"><table data-testid="table"><tbody>${match}</tbody></table></div></td></tr>`).join("");
+  document.querySelector("#tab").innerHTML = ["Simple", "Double", "Mixte"].map(t => `<button data-testid="button" data-variant="${t === tableau ? "primary" : "default"}" onclick="tableau='${t}';n=2;rendre()">${t}</button>`).join("");
+  document.querySelector("#plus").innerHTML = n < ds.length ? `<button data-testid="button" data-variant="primary" onclick="setTimeout(() => { n += 2; rendre(); }, 300)">Voir plus</button>` : "";
+}
+document.querySelector("[data-testid=seasons-buttons] button").onclick = e => { e.target.dataset.variant = "default";
+  e.target.parentNode.querySelectorAll("button:not(:first-child)").forEach(b => b.dataset.variant = "secondary"); setTimeout(() => { depuis = true; n = 2; rendre(); }, 200); };
+rendre();</script>"""
+
+
 @unittest.skipIf(webdriver is None, "selenium absent")
 class TestPage(unittest.TestCase):
     @classmethod
@@ -52,7 +75,7 @@ class TestPage(unittest.TestCase):
         joueur = df.CLUB["Arthur ALPHA"][1]
         pages = ["", "#club/classement", "#club/competitions", "#club/categories", "#club/profil", "#club/records",
                  "#club/detail/clutch/SH", "#club/detail/outsider/Club%20(tous%20tableaux)", "#club/detail/or/Club%20(tous%20tableaux)",
-                 "#club/tournoi/0", "#club/suivi", "#club/paires", "#club/weekend", "#club/bilan", "#club/bilan/saison", "#club/actus", "#club/objectifs", f"#comparer/{joueur},{df.CLUB['Cyril CHARLIE'][1]}", "#ic", "#ic/pilotage", "#ic/1", "#ic/2", "#ic/adv/9100", "#plan", f"#joueur/{joueur}"]
+                 "#club/tournoi/0", "#club/suivi", "#club/paires", "#club/weekend", "#club/bilan", "#club/bilan/saison", "#club/saisons", "#club/actus", "#club/objectifs", f"#comparer/{joueur},{df.CLUB['Cyril CHARLIE'][1]}", "#ic", "#ic/pilotage", "#ic/1", "#ic/2", "#ic/adv/9100", "#plan", f"#joueur/{joueur}"]
         for ancre in pages:
             with self.subTest(page=ancre):
                 self.aller(ancre)
@@ -84,6 +107,57 @@ class TestPage(unittest.TestCase):
         time.sleep(0.4)
         self.verifier_sans_erreur("bilan par mois")
         self.d.execute_script("localStorage.removeItem('decoupageBilan')")
+
+    def test_comparatif_des_saisons(self):
+        self.aller("#club/saisons")
+        # données fictives : la saison passée est la copie de celle-ci, 52 semaines plus tôt, pour les joueurs lus
+        r = self.js("""DATA.joueurs.map(j => { const c = comparerSaisons(j), a = c.par[AN0], b = c.par[AN0 - 1];
+            return [j.licence, !!b, !!b && b.b.j > 0, b && a.b.j === b.b.j && a.b.v === b.b.v && a.comp === b.comp && Math.abs((a.ecart || 0) - (b.ecart || 0)) < 1, c.activite, c.perf]; })""")
+        self.assertEqual(sum(1 for x in r if not x[1]), 1)  # pas encore lu
+        self.assertEqual(sum(1 for x in r if x[1] and not x[2]), 1)  # n'a pas joué : aucune référence
+        for licence, lu, joue, identique, activite, perf in r:
+            with self.subTest(joueur=licence):
+                if lu and joue:
+                    self.assertTrue(identique)
+                    self.assertNotEqual(activite, -1)
+                else:
+                    self.assertIsNone(activite)
+                    self.assertIsNone(perf)
+        # un double joué par deux joueurs du club compte une fois, pour toutes les saisons
+        self.assertTrue(self.js("""(() => { const n = a => matchsClubAn(a).length, parJoueur = DATA.joueurs.reduce((s, j) => s + (matchsAn(j.licence, AN0 - 1) || []).filter(m => !m.intra_club).length, 0);
+            return matchsClubAn(AN0).length === matchsClubUniques().length && n(AN0 - 1) < parJoueur && n(AN0 - 1) <= n(AN0) && n(AN0 - 2) < n(AN0 - 1); })()"""))
+        feuilles = self.js("feuillesSaisons(donneesSaisons()).map(f => [f.nom, f.lignes.length, f.lignes.every(l => l.length === f.entetes.length || f.formatsLignes)])")
+        self.assertEqual([f[0] for f in feuilles], ["Même période", "Par mois", "Joueurs"])
+        self.assertTrue(all(n and ok for _, n, ok in feuilles))
+        for cat in ("SD", "MX", "tous"):
+            self.d.execute_script(f"document.querySelector('#saiCat [data-c={cat}]').click()")
+            time.sleep(0.2)
+            self.assertNotRegex(self.js("document.querySelector('#main').innerText"), r"undefined|NaN|Infinity")
+        self.d.execute_script("document.querySelector('#saiFiltre [data-f=activite0]').click()")
+        self.verifier_sans_erreur("comparatif des saisons")
+        self.aller("#joueur/" + df.CLUB["Cyril CHARLIE"][1])
+        self.assertTrue(self.js("!!document.querySelector('#jSaisonsCumul svg')"))
+        self.assertIn("Par rapport aux saisons précédentes", self.js("document.querySelector('#main').innerText"))
+
+    def test_lecture_des_saisons_passees(self):
+        """saisons.lire_joueur sur une page fictive au fonctionnement de myffbad : dernière saison seule par défaut,
+        « Depuis <année> » à cliquer, résultats chargés par lots avec « Voir plus »."""
+        from unittest import mock
+        import saisons
+        import statsJoueurs as sj
+        page = pathlib.Path(self.tmp.name, "historique.html")
+        page.write_text(PAGE_HISTORIQUE, encoding="utf-8")
+
+        def ouvrir(driver, url):
+            driver.get(page.as_uri())
+            return True
+
+        with mock.patch.object(sj, "_charger_page_joueur", ouvrir):
+            lu = saisons.lire_joueur(self.d, "00000001", "Alice TESTEUR", [2025, 2024])
+        self.assertEqual({a: len(ms) for a, ms in lu.items()}, {"2025": 15, "2024": 12})  # 5 + 4 tournois, 3 tableaux ; 2023 ignoré
+        self.assertEqual({m[1] for m in lu["2025"]}, {"S", "D", "M"})
+        self.assertEqual(lu["2025"][0][5:7], [1400, 1600])
+        self.assertTrue(all(m[2] for m in lu["2025"]))
 
     def test_resultats_du_weekend(self):
         self.aller("#club/weekend")

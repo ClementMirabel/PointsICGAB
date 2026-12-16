@@ -17,6 +17,7 @@ from collections import defaultdict
 from datetime import date, datetime, timezone
 
 import export_excel
+import saisons
 import results
 import roster
 import stats
@@ -650,7 +651,8 @@ def charger_objectifs(path):
         return {"erreur": f"{OBJECTIFS_NOM} illisible : {e}"}
 
 
-def build_payload(all_stats, interclubs=None, effectif=None, historique=None, objectifs=None, seuils=None):
+def build_payload(all_stats, interclubs=None, effectif=None, historique=None, objectifs=None, seuils=None,
+                  saisons_passees=None):
     joueurs = sorted((_joueur_payload(s) for s in all_stats), key=lambda j: j["nom"])
     return {
         "genere_le": datetime.now().strftime("%d/%m/%Y %H:%M"),
@@ -672,11 +674,14 @@ def build_payload(all_stats, interclubs=None, effectif=None, historique=None, ob
         "objectifs": objectifs,
         # seuils officiels de classement de la semaine (myffbad), sinon estimés côté page
         "seuils": seuils,
+        # deux saisons précédentes des mêmes joueurs (comparaison d'une année sur l'autre)
+        "saisons": saisons.payload(saisons_passees, [s["Licence"] for s in all_stats], int(_saison()[:4])) if saisons_passees else None,
     }
 
 
 def write_stats_html(all_stats, output_path, template_path=TEMPLATE_PATH, interclubs=None, effectif=None, historique=None,
-                     precedent=None, objectifs=None, seuils=None, date_donnees=None, resume_hebdo=None):
+                     precedent=None, objectifs=None, seuils=None, date_donnees=None, resume_hebdo=None,
+                     saisons_passees=None):
     """resume_hebdo : résumé du dernier export complet, publié à la place de
     celui des données affichées (mise à jour du lundi, régénération) : c'est
     à lui que se compare l'export suivant (Aperçu, « depuis le ... »).
@@ -685,7 +690,7 @@ def write_stats_html(all_stats, output_path, template_path=TEMPLATE_PATH, interc
     with open(template_path, encoding="utf-8") as f:
         template = f.read()
     assert DATA_PLACEHOLDER in template, f"{DATA_PLACEHOLDER} absent du gabarit {template_path}"
-    payload = build_payload(all_stats, interclubs, effectif, historique, objectifs, seuils)
+    payload = build_payload(all_stats, interclubs, effectif, historique, objectifs, seuils, saisons_passees)
     dossier = os.path.dirname(os.path.abspath(output_path))
     # precedent fourni ({} = « aucun » connu) : pas d'appel réseau
     payload["precedent"] = (precedent or None) if precedent is not None else resume_precedent()

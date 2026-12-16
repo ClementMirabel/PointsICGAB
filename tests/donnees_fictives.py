@@ -25,6 +25,7 @@ if RACINE not in sys.path:
 import export_web  # noqa: E402
 import historique_ic  # noqa: E402
 import pointsIC  # noqa: E402
+import saisons  # noqa: E402
 import stats  # noqa: E402
 
 MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août",
@@ -230,6 +231,26 @@ def construire(aujourd_hui=None):
     return all_stats, interclubs, effectif, historique
 
 
+def saisons_fictives(all_stats, annee=2026):
+    """Saisons passées fictives : les matchs de la saison, décalés de 52 et 104 semaines. Deux ans
+    avant, un match sur deux seulement ; le premier joueur n'a pas joué, le deuxième n'est pas encore lu."""
+    joueurs = {}
+    for i, s in enumerate(all_stats):
+        if i == 1:
+            continue
+        joueurs[s["Licence"]] = {}
+        for ecart in (1, 2):
+            lignes = []
+            for m in sorted(s["match_log"], key=lambda m: (m["date"], m["evenement"], m["tableau"], str(m["sets_detail"]))):
+                jour = (m["date"] - timedelta(days=364 * ecart)).isoformat()
+                ligne = saisons.ligne(jour, m["tableau"], m["victoire"], m["est_interclub"], m["intra_club"], m["ma_cote"],
+                                      m["adversaire_cote"], m["evenement"], m["noms_adverses"], m["sets_detail"])
+                if i and saisons.saison_de(jour) == annee - ecart and (ecart == 1 or int(ligne[-1], 16) % 2):
+                    lignes.append(ligne)
+            joueurs[s["Licence"]][str(annee - ecart)] = lignes
+    return {"v": 1, "joueurs": joueurs}
+
+
 # objectifs de saison fictifs (un nom inconnu : signalé sur la page)
 OBJECTIFS = {
     "equipes": {"1": {"objectif": "Maintien", "rang_vise": 4}, "2": {"objectif": "Montée", "rang_vise": 1}},
@@ -249,6 +270,6 @@ def ecrire_page(dossier, aujourd_hui=None):
     try:
         return export_web.write_stats_html(all_stats, os.path.join(dossier, "statsJoueurs.html"),
                                            interclubs=interclubs, effectif=effectif, historique=historique,
-                                           objectifs=OBJECTIFS)
+                                           objectifs=OBJECTIFS, saisons_passees=saisons_fictives(all_stats))
     finally:
         export_web.resume_precedent = ancien

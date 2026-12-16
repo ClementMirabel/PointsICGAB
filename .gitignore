@@ -10,6 +10,7 @@ statsJoueurs_precedent.json
 statsJoueurs_hebdo.json
 statsJoueurs.json.gz
 historique_valeurs.json
+saisons_passees.json.gz
 calendrier-*.ics
 ~$*.xlsx
 debug/

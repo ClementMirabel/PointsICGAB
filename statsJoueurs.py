@@ -37,6 +37,7 @@ import icbad
 import pointsIC
 import results
 import roster
+import saisons
 import stats
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -844,6 +845,9 @@ def main(licence_filter, suivi=True):
         all_stats = scrape_all(driver, players)
         if interclubs:
             completer_points_cote_ic(driver, interclubs, {s["Licence"] for s in all_stats}, licences_privees)
+        # saisons passées : seulement les joueurs pas encore lus (voir saisons.py)
+        saisons.completer(driver, [(s["Licence"], s["Nom"]) for s in all_stats], os.path.join(APP_DIR, saisons.FICHIER),
+                          _current_season_start_year(), licences_privees)
     finally:
         driver.quit()
 
@@ -962,7 +966,8 @@ def ecrire_exports(all_stats, interclubs=None, effectif=None, historique=None, p
                                             interclubs=interclubs, effectif=effectif, historique=historique,
                                             precedent=precedent,
                                             objectifs=export_web.charger_objectifs(os.path.join(APP_DIR, export_web.OBJECTIFS_NOM)),
-                                            seuils=seuils, date_donnees=date_donnees, resume_hebdo=resume_hebdo)
+                                            seuils=seuils, date_donnees=date_donnees, resume_hebdo=resume_hebdo,
+                                            saisons_passees=saisons.charger(os.path.join(APP_DIR, saisons.FICHIER)))
     print(f"\n{len(all_stats)} joueur(s) traité(s) -> {output_path}, {html_path}")
 
 

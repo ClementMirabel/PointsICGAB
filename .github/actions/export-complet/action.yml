@@ -60,6 +60,8 @@ runs:
           # repères de la semaine : résumé du dernier export complet, et celui auquel il a été comparé
           cp "$RUNNER_TEMP/donnees/statsJoueurs_hebdo.json" . 2>/dev/null || true
           cp "$RUNNER_TEMP/donnees/statsJoueurs_precedent.json" . 2>/dev/null || true
+          # saisons passées déjà lues (voir saisons.py)
+          cp "$RUNNER_TEMP/donnees/saisons_passees.json.gz" . 2>/dev/null || true
         else
           # branche absente (première fois) : dépôt vide, la branche sera créée au push
           mkdir -p "$RUNNER_TEMP/donnees" && cd "$RUNNER_TEMP/donnees"
@@ -93,6 +95,7 @@ runs:
         gzip -9 -c statsJoueurs.json > "$RUNNER_TEMP/donnees/statsJoueurs.json.gz"
         cp historique_valeurs.json statsJoueurs_precedent.json "$RUNNER_TEMP/donnees/"
         cp statsJoueurs_hebdo.json "$RUNNER_TEMP/donnees/" 2>/dev/null || true
+        cp saisons_passees.json.gz "$RUNNER_TEMP/donnees/" 2>/dev/null || true
         cd "$RUNNER_TEMP/donnees"
         git config user.name "github-actions[bot]"
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

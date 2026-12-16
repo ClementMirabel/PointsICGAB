@@ -26,6 +26,7 @@ on:
       - "export_web.py"
       - "icbad.py"
       - "historique_ic.py"
+      - "saisons.py"
       - "web/**"
       - "requirements.txt"
       - "tests/**"
@@ -162,6 +163,7 @@ jobs:
           cp "$RUNNER_TEMP/donnees/historique_valeurs.json" . 2>/dev/null || true
           cp "$RUNNER_TEMP/donnees/statsJoueurs_precedent.json" . 2>/dev/null || true
           cp "$RUNNER_TEMP/donnees/statsJoueurs_hebdo.json" . 2>/dev/null || true
+          cp "$RUNNER_TEMP/donnees/saisons_passees.json.gz" . 2>/dev/null || true
 
       - name: Rebuild page and Excel from the dump (fresh icbad results)
         run: python -u statsJoueurs.py --from-json statsJoueurs.json --icbad
