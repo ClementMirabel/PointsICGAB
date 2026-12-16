@@ -91,6 +91,11 @@ class TestPage(unittest.TestCase):
                     return [ps.filter(p => !p.total).map(n).reduce((a, b) => a + b, 0), n(ps.find(p => p.total)), matchsClubUniques().length]; })()""" % dec)
                 self.assertEqual(r[0], r[2])
                 self.assertEqual(r[1], r[2])
+        # activité : même comptage que l'onglet Saisons, et les répartitions retombent sur le total
+        self.assertTrue(self.js("""periodesBilan('saison').every(p => { const b = bilanPeriode(p), x = b.joues, s = o => Object.values(o).reduce((a, n) => a + n, 0);
+            return x.j === x.tournoi + x.ic && x.j === s(x.parTableau) && x.parCat['H (tous tableaux)'] + x.parCat['F (tous tableaux)'] === x.j
+              && ['SH', 'SD', 'DH', 'DD', 'MX'].reduce((a, c) => a + x.parCat[c], 0) === x.j && x.j >= b.tous.j
+              && (!p.total || x.j === donneesSaisons().synthese.find(r => r.l.startsWith('Matchs joués')).v(AN0)); })"""))
         trimestres = self.js("periodesBilan('saison').filter(p => !p.total).map(p => [p.k, [...p.mois].map(m => m.slice(5)).join()])")
         self.assertEqual(trimestres[0], ["T1", "09,10,11"])
         feuilles = self.js("""(() => { const ps = periodesBilan('saison'), b = new Map(ps.map(p => [p.k, bilanPeriode(p)]));
